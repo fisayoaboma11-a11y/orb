@@ -6,6 +6,9 @@ export const metadata = {
   title: "Orbit — money, made more manageable",
   description:
     "A fresh take on everyday money tools. Meet Orbit, a fictional banking concept designed for calmer money days.",
+  icons: {
+    icon: [{ url: "/icon.svg", type: "image/svg+xml" }],
+  },
 };
 
 export const viewport = {
