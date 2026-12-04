@@ -275,7 +275,7 @@ export default function ProfilePage() {
                 {renderProfileField("city", "City", { autoComplete: "address-level2", placeholder: "Not provided" })}
                 {renderProfileField("region", "State or region", { autoComplete: "address-level1", placeholder: "Not provided" })}
                 {renderProfileField("postalCode", "ZIP or postal code", { autoComplete: "postal-code", placeholder: "Not provided" })}
-                <label htmlFor="profile-country"><span>Country <small>Non-editable</small></span><input autoComplete="country-name" id="profile-country" readOnly value={profileFields.country} /></label>
+                {renderProfileField("country", "Country", { autoComplete: "country-name" })}
               </div>
             </div>
           </div>
