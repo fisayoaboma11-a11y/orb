@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { Camera, Trash2 } from "lucide-react";
+import { Camera, Pencil, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { AppIcon } from "../dashboard-components";
 import { useDashboard } from "../dashboard-context";
+import AccountVerificationModal from "../account-verification-modal";
 import ScrollReveal from "../../scroll-reveal";
 
 const maxProfilePhotoBytes = 5 * 1024 * 1024;
@@ -41,12 +42,47 @@ function encodeProfilePhoto(canvas) {
   });
 }
 
+function ProfileField({
+  autoComplete,
+  fullWidth = false,
+  id,
+  label,
+  onRequestEdit,
+  placeholder,
+  type = "text",
+  value,
+}) {
+  return (
+    <div className={`profile-editable-field${fullWidth ? " profile-field-full" : ""}`}>
+      <label htmlFor={id}>{label}</label>
+      <div className="profile-field-control">
+        <input
+          autoComplete={autoComplete}
+          id={id}
+          placeholder={placeholder}
+          readOnly
+          type={type}
+          value={value}
+        />
+        <button
+          aria-haspopup="dialog"
+          aria-label={`Verify identity before editing ${label}`}
+          className="profile-field-icon-button"
+          onClick={(event) => onRequestEdit(event.currentTarget)}
+          type="button"
+        >
+          <Pencil aria-hidden="true" size={14} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export default function ProfilePage() {
   const {
     user,
     profileImage,
     personalProfile,
-    savePersonalProfile,
     uploadProfilePhoto,
     removeProfilePhoto,
     balancesVisible,
@@ -54,8 +90,9 @@ export default function ProfilePage() {
     requestSignOut,
   } = useDashboard();
   const photoInputRef = useRef(null);
-  const [name, setName] = useState(user);
-  const [profileFields, setProfileFields] = useState(() => ({
+  const verificationTriggerRef = useRef(null);
+  const [verificationModalOpen, setVerificationModalOpen] = useState(false);
+  const profileFields = {
     legalName: personalProfile?.legalName || "",
     email: personalProfile?.email || "",
     phone: personalProfile?.phone || "",
@@ -66,38 +103,30 @@ export default function ProfilePage() {
     region: personalProfile?.region || "",
     postalCode: personalProfile?.postalCode || "",
     country: personalProfile?.country || "",
-  }));
-  const [error, setError] = useState("");
-  const [savedMessage, setSavedMessage] = useState("");
+  };
   const [photoError, setPhotoError] = useState("");
   const [photoMessage, setPhotoMessage] = useState("");
   const [processingPhoto, setProcessingPhoto] = useState(false);
-  const [savingProfile, setSavingProfile] = useState(false);
 
-  async function saveProfile(event) {
-    event.preventDefault();
-    setError("");
-    setSavedMessage("");
-    if (!name.trim()) {
-      setError("Enter a display name.");
-      return;
-    }
-
-    setSavingProfile(true);
-    try {
-      await savePersonalProfile({ displayName: name, ...profileFields });
-      setName(name.trim());
-      setSavedMessage("Saved");
-    } catch (caughtError) {
-      setError(caughtError instanceof Error ? caughtError.message : "Profile details could not be saved.");
-    } finally {
-      setSavingProfile(false);
-    }
+  function showSecurityRequirements(trigger) {
+    verificationTriggerRef.current = trigger;
+    setVerificationModalOpen(true);
   }
 
-  function updateProfileField(field, value) {
-    setProfileFields((current) => ({ ...current, [field]: value }));
-    setSavedMessage("");
+  function renderProfileField(field, label, options = {}) {
+    const id = field === "displayName"
+      ? "profile-display-name"
+      : `profile-${field.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`;
+
+    return (
+      <ProfileField
+        {...options}
+        id={id}
+        label={label}
+        onRequestEdit={showSecurityRequirements}
+        value={field === "displayName" ? user : profileFields[field]}
+      />
+    );
   }
 
   async function handlePhotoSelection(event) {
@@ -227,32 +256,29 @@ export default function ProfilePage() {
           <div className="banking-panel-heading">
             <div><p className="banking-eyebrow">Personal information</p><h2>Your details</h2></div>
           </div>
-          <form onSubmit={saveProfile}>
+          <div className="profile-fields">
             <div className="profile-field-section" data-reveal="up">
               <h3>Identity & contact</h3>
               <div className="profile-field-grid">
-                <label htmlFor="profile-display-name">Display name<input id="profile-display-name" autoComplete="nickname" maxLength={32} onChange={(event) => { setName(event.target.value); setError(""); setSavedMessage(""); }} required value={name} /></label>
-                <label htmlFor="profile-legal-name">Full legal name<input autoComplete="name" id="profile-legal-name" maxLength={120} onChange={(event) => updateProfileField("legalName", event.target.value)} placeholder="Not provided" value={profileFields.legalName} /></label>
-                <label htmlFor="profile-email">Email address<input autoComplete="email" id="profile-email" maxLength={254} onChange={(event) => updateProfileField("email", event.target.value)} placeholder="name@example.test" type="email" value={profileFields.email} /></label>
-                <label htmlFor="profile-phone">Mobile phone<input autoComplete="tel" id="profile-phone" maxLength={40} onChange={(event) => updateProfileField("phone", event.target.value)} placeholder="(555) 010-0000" type="tel" value={profileFields.phone} /></label>
-                <label htmlFor="profile-date-of-birth">Date of birth<input autoComplete="bday" id="profile-date-of-birth" onChange={(event) => updateProfileField("dateOfBirth", event.target.value)} type="date" value={profileFields.dateOfBirth} /></label>
+                {renderProfileField("displayName", "Display name", { autoComplete: "nickname" })}
+                {renderProfileField("legalName", "Full legal name", { autoComplete: "name", placeholder: "Not provided" })}
+                {renderProfileField("email", "Email address", { autoComplete: "email", placeholder: "name@example.test", type: "email" })}
+                {renderProfileField("phone", "Mobile phone", { autoComplete: "tel", placeholder: "(555) 010-0000", type: "tel" })}
+                {renderProfileField("dateOfBirth", "Date of birth", { autoComplete: "bday", type: "date" })}
               </div>
             </div>
             <div className="profile-field-section" data-reveal="up" data-reveal-delay="1">
               <h3>Mailing address</h3>
               <div className="profile-field-grid">
-                <label className="profile-field-full" htmlFor="profile-address">Street address<input autoComplete="address-line1" id="profile-address" maxLength={160} onChange={(event) => updateProfileField("address", event.target.value)} placeholder="Not provided" value={profileFields.address} /></label>
-                <label className="profile-field-full" htmlFor="profile-address-extra"><span>Apartment, suite, or unit <small>Optional</small></span><input autoComplete="address-line2" id="profile-address-extra" maxLength={100} onChange={(event) => updateProfileField("addressExtra", event.target.value)} placeholder="Optional" value={profileFields.addressExtra} /></label>
-                <label htmlFor="profile-city">City<input autoComplete="address-level2" id="profile-city" maxLength={100} onChange={(event) => updateProfileField("city", event.target.value)} placeholder="Not provided" value={profileFields.city} /></label>
-                <label htmlFor="profile-region">State or region<input autoComplete="address-level1" id="profile-region" maxLength={100} onChange={(event) => updateProfileField("region", event.target.value)} placeholder="Not provided" value={profileFields.region} /></label>
-                <label htmlFor="profile-postal-code">ZIP or postal code<input autoComplete="postal-code" id="profile-postal-code" maxLength={24} onChange={(event) => updateProfileField("postalCode", event.target.value)} placeholder="Not provided" value={profileFields.postalCode} /></label>
-                <label htmlFor="profile-country">Country<input autoComplete="country-name" id="profile-country" maxLength={100} onChange={(event) => updateProfileField("country", event.target.value)} placeholder="Not provided" value={profileFields.country} /></label>
+                {renderProfileField("address", "Street address", { autoComplete: "address-line1", fullWidth: true, placeholder: "Not provided" })}
+                {renderProfileField("addressExtra", "Apartment, suite, or unit (Optional)", { autoComplete: "address-line2", fullWidth: true, placeholder: "Optional" })}
+                {renderProfileField("city", "City", { autoComplete: "address-level2", placeholder: "Not provided" })}
+                {renderProfileField("region", "State or region", { autoComplete: "address-level1", placeholder: "Not provided" })}
+                {renderProfileField("postalCode", "ZIP or postal code", { autoComplete: "postal-code", placeholder: "Not provided" })}
+                <label htmlFor="profile-country"><span>Country <small>Non-editable</small></span><input autoComplete="country-name" id="profile-country" readOnly value={profileFields.country} /></label>
               </div>
             </div>
-            {error && <p className="profile-form-error" role="alert">{error}</p>}
-            {savedMessage && <p className="profile-form-success" role="status">{savedMessage}</p>}
-            <button className="banking-submit-button" disabled={savingProfile} type="submit">{savingProfile ? "Saving profile…" : "Save profile"}</button>
-          </form>
+          </div>
         </section>
 
         <aside className="profile-side-column">
@@ -279,6 +305,7 @@ export default function ProfilePage() {
               </dl>
             </div>
           </section>
+
         </aside>
       </div>
       <button
@@ -290,6 +317,12 @@ export default function ProfilePage() {
         <AppIcon name="logout" size={16} />
         Sign out
       </button>
+      {verificationModalOpen && (
+        <AccountVerificationModal
+          onClose={() => setVerificationModalOpen(false)}
+          triggerRef={verificationTriggerRef}
+        />
+      )}
       <ScrollReveal />
     </div>
   );
