@@ -178,32 +178,7 @@ export default function Home() {
 
           <div className="feature-grid">
             <article className="feature-card feature-card-lilac">
-              <div className="feature-art spending-art" aria-hidden="true" data-reveal="scale">
-                <div className="money-panel spending-panel">
-                  <div className="panel-heading">
-                    <div><span className="panel-label">Monthly spending</span><strong>$1,284.50</strong></div>
-                    <span className="panel-pill">↓ 8.2%</span>
-                  </div>
-                  <div className="spend-chart">
-                    <svg viewBox="0 0 300 82" preserveAspectRatio="none">
-                      <path className="spend-area" d="M0 64C24 57 30 67 52 50s29-8 51-15 28 8 51-4 31-4 49 1 32-16 51-19 28-2 46-13v82H0Z" />
-                      <path className="spend-line" d="M0 64C24 57 30 67 52 50s29-8 51-15 28 8 51-4 31-4 49 1 32-16 51-19 28-2 46-13" />
-                    </svg>
-                  </div>
-                  <div className="spend-days"><span>1 Jun</span><span>8 Jun</span><span>15 Jun</span><span>Today</span></div>
-                  <div className="spend-category">
-                    <span className="category-icon">
-                      <svg viewBox="0 0 16 16"><path d="M3 5.5h10l-.7 8H3.7l-.7-8Z" /><path d="M5.5 6V4a2.5 2.5 0 0 1 5 0v2" /></svg>
-                    </span>
-                    <span>Everyday purchases<small>24 transactions</small></span>
-                    <b>$642</b>
-                  </div>
-                </div>
-                <div className="spend-float">
-                  <span className="spend-float-icon">✓</span>
-                  <span>Budget on target</span>
-                </div>
-              </div>
+              <div className="feature-art spending-art" aria-hidden="true" data-reveal="scale" />
               <div className="feature-text" data-reveal="up">
                 <span className="feature-number">01 / Everyday</span>
                 <h3>Keep daily spending on target.</h3>
@@ -213,22 +188,7 @@ export default function Home() {
             </article>
 
             <article className="feature-card feature-card-peach" id="save">
-              <div className="feature-art savings-art" aria-hidden="true" data-reveal="scale" data-reveal-delay="1">
-                <div className="money-panel savings-panel">
-                  <div className="panel-heading">
-                    <div className="goal-label"><span className="panel-label">Savings objective</span></div>
-                    <span className="goal-menu">•••</span>
-                  </div>
-                  <div className="goal-name">A little getaway</div>
-                  <div className="goal-amount"><strong>$2,450</strong><span>of $3,000</span></div>
-                  <div className="goal-progress"><span /></div>
-                  <div className="goal-progress-label"><span>82% there</span><span>+$250 this month</span></div>
-                  <div className="goal-chart">
-                    <span /><span /><span /><span /><span /><span /><span />
-                    <small>Objective in sight, one step at a time</small>
-                  </div>
-                </div>
-              </div>
+              <div className="feature-art savings-art" aria-hidden="true" data-reveal="scale" data-reveal-delay="1" />
               <div className="feature-text" data-reveal="up" data-reveal-delay="1">
                 <span className="feature-number">02 / Savings</span>
                 <h3>Every objective starts somewhere.</h3>
@@ -238,33 +198,7 @@ export default function Home() {
             </article>
 
             <article className="feature-card feature-card-green" id="borrow">
-              <div className="feature-art planning-art" aria-hidden="true" data-reveal="scale" data-reveal-delay="2">
-                <div className="money-panel plan-panel">
-                  <div className="panel-heading">
-                    <div><span className="panel-label">Monthly plan</span><strong className="plan-total">$4,560</strong></div>
-                    <span className="panel-pill plan-pill">On track</span>
-                  </div>
-                  <div className="plan-summary"><span>Take-home income</span><b>This month</b></div>
-                  <div className="plan-row">
-                    <span className="plan-category-icon housing">⌂</span>
-                    <span className="plan-category"><b>Home &amp; bills</b><small>$1,420 of $1,800</small></span>
-                    <span className="plan-amount">$1,420</span>
-                    <span className="plan-progress"><i className="plan-fill fill-home" /></span>
-                  </div>
-                  <div className="plan-row">
-                    <span className="plan-category-icon living">◇</span>
-                    <span className="plan-category"><b>Everyday</b><small>$620 of $900</small></span>
-                    <span className="plan-amount">$620</span>
-                    <span className="plan-progress"><i className="plan-fill fill-living" /></span>
-                  </div>
-                  <div className="plan-row">
-                    <span className="plan-category-icon future">$</span>
-                    <span className="plan-category"><b>Future plans</b><small>$500 of $600</small></span>
-                    <span className="plan-amount">$500</span>
-                    <span className="plan-progress"><i className="plan-fill fill-future" /></span>
-                  </div>
-                </div>
-              </div>
+              <div className="feature-art planning-art" aria-hidden="true" data-reveal="scale" data-reveal-delay="2" />
               <div className="feature-text" data-reveal="up" data-reveal-delay="2">
                 <span className="feature-number">03 / Planning</span>
                 <h3>Map out your next move.</h3>
