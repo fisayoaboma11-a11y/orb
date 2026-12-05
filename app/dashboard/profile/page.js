@@ -232,7 +232,6 @@ export default function ProfilePage() {
   const authenticatorRemoveDialogRef = useRef(null);
   const authenticatorLinkTriggerRef = useRef(null);
   const authenticatorLinkDialogRef = useRef(null);
-  const authenticatorLinkPinInputRef = useRef(null);
   const sessionConfirmationTriggerRef = useRef(null);
   const sessionConfirmationDialogRef = useRef(null);
   const revokingSessionIdRef = useRef("");
@@ -363,7 +362,7 @@ export default function ProfilePage() {
 
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    authenticatorLinkPinInputRef.current?.focus();
+    authenticatorLinkDialogRef.current?.querySelector(".totp-code-inputs input")?.focus();
 
     function handleAuthenticatorLinkKeyDown(event) {
       if (event.key === "Escape" && !authenticatorLinkPinBusy) {
@@ -1331,19 +1330,18 @@ export default function ProfilePage() {
                 placeholder="e.g. Personal phone"
                 value={authenticatorLinkDeviceName}
               />
-              <label htmlFor="authenticator-link-pin">Four-digit card PIN</label>
-              <input
+              <label htmlFor="authenticator-link-pin-1">Four-digit card PIN</label>
+              <OneTimeCodeInput
                 autoComplete="off"
+                disabled={authenticatorLinkPinBusy}
                 id="authenticator-link-pin"
-                inputMode="numeric"
-                maxLength={4}
-                onChange={(event) => {
-                  setAuthenticatorLinkPin(event.target.value.replace(/\D/g, "").slice(0, 4));
+                label="Card PIN"
+                length={4}
+                masked
+                onChange={(value) => {
+                  setAuthenticatorLinkPin(value);
                   setAuthenticatorLinkPinError("");
                 }}
-                ref={authenticatorLinkPinInputRef}
-                required
-                type="password"
                 value={authenticatorLinkPin}
               />
               {authenticatorLinkPinError && (

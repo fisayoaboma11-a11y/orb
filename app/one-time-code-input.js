@@ -10,6 +10,7 @@ export default function OneTimeCodeInput({
   disabled = false,
   id,
   label,
+  length = codeLength,
   masked = false,
   onChange,
   value,
@@ -17,22 +18,22 @@ export default function OneTimeCodeInput({
   const inputRefs = useRef([]);
 
   function updateDigits(startIndex, input) {
-    const digits = input.replace(/\D/g, "").slice(0, codeLength);
+    const digits = input.replace(/\D/g, "").slice(0, length);
     if (!digits) return;
 
-    const next = Array.from({ length: codeLength }, (_, index) => value[index] || "");
-    const start = digits.length === codeLength ? 0 : startIndex;
+    const next = Array.from({ length }, (_, index) => value[index] || "");
+    const start = digits.length === length ? 0 : startIndex;
     digits.split("").forEach((digit, offset) => {
-      if (start + offset < codeLength) next[start + offset] = digit;
+      if (start + offset < length) next[start + offset] = digit;
     });
     onChange(next.join(""));
 
-    const focusIndex = Math.min(start + digits.length, codeLength - 1);
+    const focusIndex = Math.min(start + digits.length, length - 1);
     inputRefs.current[focusIndex]?.focus();
   }
 
   function handleChange(index, input) {
-    const next = Array.from({ length: codeLength }, (_, digitIndex) => value[digitIndex] || "");
+    const next = Array.from({ length }, (_, digitIndex) => value[digitIndex] || "");
     const digits = input.replace(/\D/g, "");
     if (!digits) {
       next[index] = "";
@@ -47,7 +48,7 @@ export default function OneTimeCodeInput({
 
     next[index] = digits;
     onChange(next.join(""));
-    if (index < codeLength - 1) inputRefs.current[index + 1]?.focus();
+    if (index < length - 1) inputRefs.current[index + 1]?.focus();
   }
 
   function handleKeyDown(index, event) {
@@ -56,14 +57,14 @@ export default function OneTimeCodeInput({
     } else if (event.key === "ArrowLeft" && index > 0) {
       event.preventDefault();
       inputRefs.current[index - 1]?.focus();
-    } else if (event.key === "ArrowRight" && index < codeLength - 1) {
+    } else if (event.key === "ArrowRight" && index < length - 1) {
       event.preventDefault();
       inputRefs.current[index + 1]?.focus();
     }
   }
 
   function handlePaste(event) {
-    const digits = event.clipboardData.getData("text").replace(/\D/g, "").slice(0, codeLength);
+    const digits = event.clipboardData.getData("text").replace(/\D/g, "").slice(0, length);
     if (!digits) return;
     event.preventDefault();
     updateDigits(0, digits);
@@ -71,7 +72,7 @@ export default function OneTimeCodeInput({
 
   return (
     <div aria-label={label} className="totp-code-inputs" role="group">
-      {Array.from({ length: codeLength }, (_, index) => (
+      {Array.from({ length }, (_, index) => (
         <input
           aria-label={`${label} digit ${index + 1}`}
           autoComplete={index === 0 ? autoComplete : "off"}
@@ -80,7 +81,7 @@ export default function OneTimeCodeInput({
           id={`${id}-${index + 1}`}
           inputMode="numeric"
           key={index}
-          maxLength={index === 0 ? codeLength : 1}
+          maxLength={index === 0 ? length : 1}
           onChange={(event) => handleChange(index, event.target.value)}
           onKeyDown={(event) => handleKeyDown(index, event)}
           onPaste={handlePaste}
