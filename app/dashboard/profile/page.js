@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { Camera, Check, Copy, Pencil, ShieldCheck, Trash2 } from "lucide-react";
+import { Camera, Check, Copy, Pencil, ShieldCheck, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { AppIcon } from "../dashboard-components";
 import { useDashboard } from "../dashboard-context";
 import AccountVerificationModal from "../account-verification-modal";
@@ -38,6 +39,112 @@ function makeAuthenticatorQrDataUrl(value) {
     binary += String.fromCharCode(byte);
   });
   return `data:image/svg+xml;base64,${btoa(binary)}`;
+}
+
+function getSessionDeviceInfo(userAgent) {
+  if (typeof userAgent !== "string" || !userAgent.trim()) {
+    return {
+      browserName: "Browser details unavailable",
+      deviceName: "Device details unavailable",
+      operatingSystem: "OS unavailable",
+      deviceType: "Device type unavailable",
+    };
+  }
+
+  const agent = userAgent.toLowerCase();
+  const hintedModel = userAgent.match(/\bOrbitDeviceModel\/([\w.+-]+)/i)?.[1]?.replace(/_/g, " ");
+  const androidModel = userAgent.match(/Android[^;)]*;\s*([^;)]+)/i)?.[1]
+    ?.replace(/\s+Build\/.*$/i, "")
+    .trim();
+  const model = hintedModel || androidModel;
+  const modelIsGeneric = !model || /^(?:k|wv|arm64|x86_64|unknown|generic)$/i.test(model);
+  const formatModelName = (value) => {
+    const cleanModel = value.replace(/\s+Build\/.*$/i, "").trim().slice(0, 48);
+    if (/^sm-/i.test(cleanModel)) return `Samsung ${cleanModel}`;
+    if (/^pixel\b/i.test(cleanModel)) return `Google ${cleanModel}`;
+    if (/^(?:redmi|poco|mi\s)/i.test(cleanModel)) return `Xiaomi ${cleanModel}`;
+    return cleanModel;
+  };
+  const browserName = /edg\w*\//.test(agent)
+    ? "Microsoft Edge"
+    : /opr\//.test(agent) || /opera/.test(agent)
+      ? "Opera"
+      : /vivaldi\//.test(agent)
+        ? "Vivaldi"
+        : /firefox|fxios/.test(agent)
+          ? "Firefox"
+          : /samsungbrowser/.test(agent)
+            ? "Samsung Internet"
+            : /chrome|crios/.test(agent)
+              ? "Google Chrome"
+              : /safari/.test(agent)
+                ? "Safari"
+                : "Browser details unavailable";
+  const operatingSystem = /iphone|ipad|ipod/.test(agent)
+    ? "iOS"
+    : /android/.test(agent)
+      ? "Android"
+      : /windows/.test(agent)
+        ? "Windows"
+        : /macintosh|mac os|macintel/.test(agent)
+          ? "macOS"
+          : /cros/.test(agent)
+            ? "ChromeOS"
+            : /linux/.test(agent)
+                ? "Linux"
+                : "OS unavailable";
+  const deviceType = /ipad|tablet/.test(agent)
+    ? "Tablet"
+    : /iphone|ipod|mobile/.test(agent)
+      ? "Phone"
+      : /android/.test(agent)
+        ? "Android device"
+        : /cros/.test(agent)
+          ? "Laptop"
+          : /macintosh|mac os|macintel|windows|linux/.test(agent)
+            ? "Computer"
+            : "Device type unavailable";
+
+  let deviceName = "Device details unavailable";
+  if (/iphone/.test(agent)) {
+    deviceName = !modelIsGeneric && !/^iphone$/i.test(model)
+      ? `iPhone (${formatModelName(model)})`
+      : "iPhone";
+  } else if (/ipad/.test(agent)) {
+    deviceName = "iPad";
+  } else if (/ipod/.test(agent)) {
+    deviceName = "iPod touch";
+  } else if (/android/.test(agent)) {
+    if (!modelIsGeneric) {
+      deviceName = formatModelName(model);
+    } else {
+      deviceName = /mobile/.test(agent) ? "Android phone" : "Android device";
+    }
+  } else if (!modelIsGeneric) {
+    deviceName = formatModelName(model);
+  } else if (/cros/.test(agent)) {
+    deviceName = "Chromebook";
+  } else if (/macintosh|mac os|macintel/.test(agent)) {
+    deviceName = "Mac";
+  } else if (/windows/.test(agent)) {
+    deviceName = "Windows PC";
+  } else if (/linux/.test(agent)) {
+    deviceName = "Linux computer";
+  } else if (/tablet/.test(agent)) {
+    deviceName = "Tablet";
+  } else if (/mobile/.test(agent)) {
+    deviceName = "Mobile device";
+  } else if (/desktop/.test(agent)) {
+    deviceName = "Desktop computer";
+  }
+
+  return { browserName, deviceName, operatingSystem, deviceType };
+}
+
+function formatSessionTime(value) {
+  if (typeof value !== "string") return "Unknown";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "Unknown" : date.toLocaleString();
 }
 
 function decodeImageFile(file) {
@@ -121,7 +228,24 @@ export default function ProfilePage() {
   } = useDashboard();
   const photoInputRef = useRef(null);
   const verificationTriggerRef = useRef(null);
+  const authenticatorRemoveTriggerRef = useRef(null);
+  const authenticatorRemoveDialogRef = useRef(null);
+  const sessionConfirmationTriggerRef = useRef(null);
+  const sessionConfirmationDialogRef = useRef(null);
+  const revokingSessionIdRef = useRef("");
   const [verificationModalOpen, setVerificationModalOpen] = useState(false);
+  const [authenticatorRemovalOpen, setAuthenticatorRemovalOpen] = useState(false);
+  const [authenticatorRemovalBusy, setAuthenticatorRemovalBusy] = useState(false);
+  const [authenticatorRemovalCode, setAuthenticatorRemovalCode] = useState("");
+  const [authenticatorRemovalError, setAuthenticatorRemovalError] = useState("");
+  const [authSessions, setAuthSessions] = useState([]);
+  const [authSessionsLoading, setAuthSessionsLoading] = useState(true);
+  const [authSessionsError, setAuthSessionsError] = useState("");
+  const [authSessionsMessage, setAuthSessionsMessage] = useState("");
+  const [revokingSessionId, setRevokingSessionId] = useState("");
+  const [sessionToConfirm, setSessionToConfirm] = useState(null);
+  const [signOutAllConfirmOpen, setSignOutAllConfirmOpen] = useState(false);
+  const [signingOutAll, setSigningOutAll] = useState(false);
   const profileFields = {
     legalName: personalProfile?.legalName || "",
     email: personalProfile?.email || "",
@@ -181,6 +305,175 @@ export default function ProfilePage() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    void loadAuthSessions(() => active);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!authenticatorRemovalOpen) return undefined;
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    authenticatorRemoveDialogRef.current?.querySelector("input")?.focus();
+
+    function handleAuthenticatorRemovalKeyDown(event) {
+      if (event.key === "Escape" && !authenticatorRemovalBusy) {
+        closeAuthenticatorRemoval();
+      }
+      if (event.key === "Tab") {
+        const focusable = authenticatorRemoveDialogRef.current?.querySelectorAll("button:not(:disabled), input:not(:disabled)");
+        const first = focusable?.[0];
+        const last = focusable?.[focusable.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last?.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first?.focus();
+        }
+      }
+    }
+
+    document.addEventListener("keydown", handleAuthenticatorRemovalKeyDown);
+    return () => {
+      document.removeEventListener("keydown", handleAuthenticatorRemovalKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [authenticatorRemovalBusy, authenticatorRemovalOpen]);
+
+  useEffect(() => {
+    if (!sessionToConfirm) return undefined;
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    sessionConfirmationDialogRef.current?.querySelector("button:not(:disabled)")?.focus();
+
+    function handleSessionConfirmationKeyDown(event) {
+      if (event.key === "Escape" && !revokingSessionIdRef.current) {
+        setSessionToConfirm(null);
+      }
+      if (event.key === "Tab") {
+        const focusable = sessionConfirmationDialogRef.current?.querySelectorAll("button:not(:disabled)");
+        const first = focusable?.[0];
+        const last = focusable?.[focusable.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last?.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first?.focus();
+        }
+      }
+    }
+
+    document.addEventListener("keydown", handleSessionConfirmationKeyDown);
+    return () => {
+      document.removeEventListener("keydown", handleSessionConfirmationKeyDown);
+      document.body.style.overflow = previousOverflow;
+      sessionConfirmationTriggerRef.current?.focus();
+    };
+  }, [sessionToConfirm]);
+
+  async function loadAuthSessions(isCurrent = () => true) {
+    setAuthSessionsLoading(true);
+    setAuthSessionsError("");
+    try {
+      const { data, error } = await getSupabaseClient().rpc("orbit_list_my_auth_sessions_v2");
+      if (error) {
+        if (error.code === "PGRST202" || error.code === "PGRST203") {
+          throw new Error("Session location tracking is not installed yet. Apply supabase/migrations/20261205062200_orbit_auth_session_metadata.sql in Supabase, then refresh.");
+        }
+        throw new Error(`Sessions could not be loaded: ${error.message}`);
+      }
+      if (!Array.isArray(data)) throw new Error("Supabase returned an invalid session list.");
+
+      const sessions = data.map((session) => {
+        if (typeof session?.session_id !== "string" || typeof session.is_current !== "boolean") {
+          throw new Error("Supabase returned an invalid session record.");
+        }
+        return {
+          sessionId: session.session_id,
+          createdAt: typeof session.created_at === "string" ? session.created_at : null,
+          lastActiveAt: typeof session.last_active_at === "string" ? session.last_active_at : null,
+          userAgent: typeof session.user_agent === "string" ? session.user_agent : null,
+          ipAddress: typeof session.ip_address === "string" ? session.ip_address : null,
+          isCurrent: session.is_current,
+          locationCity: typeof session.location_city === "string" ? session.location_city : null,
+          locationRegion: typeof session.location_region === "string" ? session.location_region : null,
+          locationCountry: typeof session.location_country === "string" ? session.location_country : null,
+        };
+      });
+
+      if (isCurrent()) setAuthSessions(sessions);
+    } catch (caughtError) {
+      if (isCurrent()) {
+        setAuthSessionsError(caughtError instanceof Error
+          ? caughtError.message
+          : "Sessions could not be loaded.");
+      }
+    } finally {
+      if (isCurrent()) setAuthSessionsLoading(false);
+    }
+  }
+
+  async function revokeAuthSession(session) {
+    setAuthSessionsError("");
+    setAuthSessionsMessage("");
+    revokingSessionIdRef.current = session.sessionId;
+    setRevokingSessionId(session.sessionId);
+    try {
+      const supabase = getSupabaseClient();
+      const { data: revoked, error } = await supabase.rpc("orbit_revoke_my_auth_session", {
+        target_session_id: session.sessionId,
+      });
+      if (error) throw new Error(`Session could not be removed: ${error.message}`);
+      if (revoked !== true) throw new Error("That session is no longer active. Refresh the session list.");
+
+      if (session.isCurrent) {
+        const { error: signOutError } = await supabase.auth.signOut({ scope: "local" });
+        const { data: currentSession, error: sessionError } = await supabase.auth.getSession();
+        if (sessionError) throw new Error(`The current session was removed but could not be checked: ${sessionError.message}`);
+        if (currentSession.session) {
+          throw new Error(signOutError?.message || "The current device could not be signed out.");
+        }
+        setSessionToConfirm(null);
+        return;
+      }
+
+      setSessionToConfirm(null);
+      setAuthSessionsMessage("The device session was removed. It will be signed out when its current access token expires or refreshes.");
+      await loadAuthSessions();
+    } catch (caughtError) {
+      setAuthSessionsError(caughtError instanceof Error
+        ? caughtError.message
+        : "Session could not be removed.");
+    } finally {
+      revokingSessionIdRef.current = "";
+      setRevokingSessionId("");
+    }
+  }
+
+  async function signOutAllSessions() {
+    setAuthSessionsError("");
+    setAuthSessionsMessage("");
+    setSigningOutAll(true);
+    try {
+      const { error } = await getSupabaseClient().auth.signOut({ scope: "global" });
+      if (error) throw new Error(`All devices could not be signed out: ${error.message}`);
+      setSignOutAllConfirmOpen(false);
+    } catch (caughtError) {
+      setAuthSessionsError(caughtError instanceof Error
+        ? caughtError.message
+        : "All devices could not be signed out.");
+    } finally {
+      setSigningOutAll(false);
+    }
+  }
 
   function showSecurityRequirements(trigger) {
     verificationTriggerRef.current = trigger;
@@ -282,26 +575,92 @@ export default function ProfilePage() {
     }
   }
 
-  async function cancelAuthenticatorSetup() {
-    if (!authenticatorFactorId || authenticatorEnabled) return;
+  function openAuthenticatorRemoval(event) {
+    authenticatorRemoveTriggerRef.current = event.currentTarget;
+    setAuthenticatorRemovalCode("");
+    setAuthenticatorRemovalError("");
+    setAuthenticatorRemovalOpen(true);
+  }
 
-    setAuthenticatorError("");
-    setAuthenticatorMessage("");
-    setAuthenticatorBusy(true);
+  function closeAuthenticatorRemoval() {
+    setAuthenticatorRemovalOpen(false);
+    setAuthenticatorRemovalCode("");
+    setAuthenticatorRemovalError("");
+    window.requestAnimationFrame(() => authenticatorRemoveTriggerRef.current?.focus());
+  }
+
+  async function confirmAuthenticatorRemoval(event) {
+    event.preventDefault();
+    setAuthenticatorRemovalError("");
+    if (!/^\d{6}$/.test(authenticatorRemovalCode)) {
+      setAuthenticatorRemovalError("Enter your six-digit Service ID access code to continue.");
+      return;
+    }
+
+    setAuthenticatorRemovalBusy(true);
     try {
-      const { error } = await getSupabaseClient().auth.mfa.unenroll({ factorId: authenticatorFactorId });
-      if (error) throw new Error(`Incomplete authenticator setup could not be removed: ${error.message}`);
-      setAuthenticatorFactorId("");
+      const supabase = getSupabaseClient();
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError) throw new Error(`Your session could not be verified: ${sessionError.message}`);
+      if (!sessionData.session?.access_token) throw new Error("Your session has expired. Sign in again.");
+
+      const response = await fetch("/api/auth/service-id/verify", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${sessionData.session.access_token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ accessCode: authenticatorRemovalCode }),
+      });
+      let confirmation;
+      try {
+        confirmation = await response.json();
+      } catch {
+        throw new Error("The access-code confirmation service returned an unreadable response.");
+      }
+      if (!response.ok) {
+        throw new Error(typeof confirmation.error === "string"
+          ? confirmation.error
+          : "The access code could not be confirmed.");
+      }
+      if (confirmation.verified !== true) {
+        throw new Error("The access code was not confirmed. The authenticator was not removed.");
+      }
+
+      const { error: unenrollError } = await supabase.auth.mfa.unenroll({ factorId: authenticatorFactorId });
+      if (unenrollError) throw new Error(`The authenticator could not be removed: ${unenrollError.message}`);
+
       setAuthenticatorSetup(null);
       setAuthenticatorCode("");
       setSecretCopied(false);
-      setAuthenticatorMessage("Incomplete authenticator setup was removed.");
+      const { data: factors, error: factorsError } = await supabase.auth.mfa.listFactors();
+      if (factorsError) {
+        setAuthenticatorEnabled(false);
+        setAuthenticatorFactorId("");
+        setAuthenticatorStatusLoaded(false);
+        setAuthenticatorMessage("Authenticator removed. Refresh the page to confirm whether another verified factor remains.");
+        closeAuthenticatorRemoval();
+        return;
+      }
+
+      const remainingFactor = factors.totp.find((factor) => factor.status === "verified");
+      const pendingFactor = factors.all.find((factor) => (
+        factor.factor_type === "totp" && factor.status === "unverified"
+      ));
+      setAuthenticatorEnabled(Boolean(remainingFactor));
+      setAuthenticatorFactorId(remainingFactor?.id || pendingFactor?.id || "");
+      setAuthenticatorStatusLoaded(true);
+      setAuthenticatorMessage(remainingFactor
+        ? "This authenticator was removed. Another verified authenticator remains active."
+        : "Authenticator removed. Future sign-ins will use your Service ID and access code.");
+      closeAuthenticatorRemoval();
     } catch (caughtError) {
-      setAuthenticatorError(caughtError instanceof Error
+      setAuthenticatorRemovalCode("");
+      setAuthenticatorRemovalError(caughtError instanceof Error
         ? caughtError.message
-        : "Incomplete authenticator setup could not be removed.");
+        : "The authenticator could not be removed.");
     } finally {
-      setAuthenticatorBusy(false);
+      setAuthenticatorRemovalBusy(false);
     }
   }
 
@@ -481,6 +840,14 @@ export default function ProfilePage() {
               <div className="profile-authenticator-enabled">
                 <span><Check aria-hidden="true" size={15} /> Enabled</span>
                 <p>Use a current code from your authenticator app after entering your Service ID and access code.</p>
+                <button
+                  className="profile-authenticator-remove-button"
+                  disabled={authenticatorRemovalBusy}
+                  onClick={openAuthenticatorRemoval}
+                  type="button"
+                >
+                  Remove authenticator
+                </button>
               </div>
             ) : authenticatorSetup ? (
               <div className="profile-authenticator-setup">
@@ -519,10 +886,10 @@ export default function ProfilePage() {
                 <button
                   className="profile-authenticator-cancel"
                   disabled={authenticatorBusy}
-                  onClick={cancelAuthenticatorSetup}
+                  onClick={openAuthenticatorRemoval}
                   type="button"
                 >
-                  Cancel setup
+                  Remove setup
                 </button>
               </div>
             ) : authenticatorFactorId ? (
@@ -531,10 +898,10 @@ export default function ProfilePage() {
                 <button
                   className="profile-authenticator-cancel"
                   disabled={authenticatorBusy}
-                  onClick={cancelAuthenticatorSetup}
+                  onClick={openAuthenticatorRemoval}
                   type="button"
                 >
-                  {authenticatorBusy ? "Removing…" : "Remove unfinished setup"}
+                  Remove unfinished setup
                 </button>
               </div>
             ) : (
@@ -554,6 +921,113 @@ export default function ProfilePage() {
             {authenticatorMessage && <p className="profile-form-success" role="status">{authenticatorMessage}</p>}
             {!authenticatorLoading && (
               <p className="profile-note">Keep your setup key private. Orbit will never ask you to share it.</p>
+            )}
+          </section>
+
+          <section aria-labelledby="profile-sessions-title" className="banking-panel profile-sessions-panel" data-reveal="right">
+            <div className="banking-panel-heading">
+              <div><p className="banking-eyebrow">Account security</p><h2 id="profile-sessions-title">Signed-in devices</h2></div>
+              <button
+                aria-label="Refresh signed-in devices"
+                className="profile-sessions-refresh"
+                disabled={authSessionsLoading || Boolean(revokingSessionId) || signingOutAll}
+                onClick={() => {
+                  setAuthSessionsMessage("");
+                  void loadAuthSessions();
+                }}
+                type="button"
+              >
+                Refresh
+              </button>
+            </div>
+            <p className="profile-sessions-description">
+              Review browsers, devices, sign-in IPs, and approximate Vercel locations. Location can be inaccurate with VPNs or mobile networks. Older sessions may not have network details until you sign in again. Removing a device blocks its next session refresh, though its current access token may remain valid until it expires.
+            </p>
+            {authSessionsError && <p className="profile-form-error" role="alert">{authSessionsError}</p>}
+            {authSessionsMessage && <p className="profile-form-success" role="status">{authSessionsMessage}</p>}
+            {authSessionsLoading ? (
+              <p className="profile-sessions-empty" role="status">Loading signed-in devices…</p>
+            ) : authSessions.length > 0 ? (
+              <ul className="profile-sessions-list">
+                {authSessions.map((session) => {
+                  const currentDeviceHint = session.isCurrent && typeof navigator !== "undefined"
+                    ? `${navigator.userAgentData?.platform || ""} ${navigator.platform || ""} ${navigator.userAgentData?.mobile ? "Mobile" : ""}`
+                    : "";
+                  const deviceInfo = getSessionDeviceInfo(
+                    session.isCurrent && typeof navigator !== "undefined"
+                      ? `${navigator.userAgent} ${session.userAgent || ""} ${currentDeviceHint}`
+                      : session.userAgent,
+                  );
+                  const location = [
+                    session.locationCity,
+                    session.locationRegion,
+                    session.locationCountry,
+                  ].filter(Boolean).join(", ") || "Unavailable";
+                  const isBusy = revokingSessionId === session.sessionId;
+                  return (
+                    <li className="profile-session-item" key={session.sessionId}>
+                      <div className="profile-session-copy">
+                        <div className="profile-session-title">
+                          <b>{deviceInfo.browserName}</b>
+                          {session.isCurrent && <span className="profile-session-current">This device</span>}
+                        </div>
+                        <small>{deviceInfo.deviceName}</small>
+                        <small>{deviceInfo.operatingSystem} · {deviceInfo.deviceType}</small>
+                        <small>Sign-in location {location}</small>
+                        <small>Sign-in IP {session.ipAddress || "Unavailable"}</small>
+                        <small>Last active {formatSessionTime(session.lastActiveAt)}</small>
+                        <small>Signed in {formatSessionTime(session.createdAt)}</small>
+                      </div>
+                      <button
+                        aria-label={`${session.isCurrent ? "Sign out" : "Remove"} ${deviceInfo.browserName} on ${deviceInfo.deviceName}`}
+                        className={session.isCurrent ? "profile-session-remove is-current" : "profile-session-remove"}
+                        disabled={Boolean(revokingSessionId) || signingOutAll}
+                        onClick={(event) => {
+                          setAuthSessionsError("");
+                          sessionConfirmationTriggerRef.current = event.currentTarget;
+                          setSessionToConfirm(session);
+                          setSignOutAllConfirmOpen(false);
+                        }}
+                        type="button"
+                      >
+                        {isBusy ? session.isCurrent ? "Signing out…" : "Removing…" : session.isCurrent ? "Sign out" : "Remove"}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : !authSessionsError ? (
+              <p className="profile-sessions-empty">No signed-in devices were returned.</p>
+            ) : null}
+            {signOutAllConfirmOpen ? (
+              <div aria-labelledby="profile-sign-out-all-title" className="profile-sessions-confirm" role="group">
+                <b id="profile-sign-out-all-title">Are you sure you want to sign out everywhere?</b>
+                <p>This ends every Orbit session and returns this device to sign in. Other devices may remain active until their current access tokens expire.</p>
+                <div>
+                  <button
+                    disabled={signingOutAll}
+                    onClick={() => setSignOutAllConfirmOpen(false)}
+                    type="button"
+                  >
+                    Cancel
+                  </button>
+                  <button disabled={signingOutAll} onClick={() => void signOutAllSessions()} type="button">
+                    {signingOutAll ? "Signing out…" : "Sign out all devices"}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                className="profile-sessions-signout-all"
+                disabled={signingOutAll}
+                onClick={() => {
+                  setSessionToConfirm(null);
+                  setSignOutAllConfirmOpen(true);
+                }}
+                type="button"
+              >
+                Sign out all devices
+              </button>
             )}
           </section>
 
@@ -592,11 +1066,130 @@ export default function ProfilePage() {
         <AppIcon name="logout" size={16} />
         Sign out
       </button>
+      {sessionToConfirm && typeof document !== "undefined" && createPortal(
+        <div
+          className="profile-session-confirm-backdrop"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !revokingSessionIdRef.current) {
+              setSessionToConfirm(null);
+            }
+          }}
+        >
+          <section
+            aria-describedby="profile-session-confirm-description"
+            aria-labelledby="profile-session-confirm-title"
+            aria-modal="true"
+            className="profile-session-confirm-dialog"
+            ref={sessionConfirmationDialogRef}
+            role="dialog"
+            tabIndex={-1}
+          >
+            <p className="banking-eyebrow">Device security</p>
+            <h2 id="profile-session-confirm-title">
+              {sessionToConfirm.isCurrent ? "Are you sure you want to sign out?" : "Are you sure you want to remove this device?"}
+            </h2>
+            <p className="profile-session-confirm-copy" id="profile-session-confirm-description">
+              {sessionToConfirm.isCurrent
+                ? "This will sign out this device. Your other devices will stay signed in."
+                : "This removes the device session. Its current access token may remain valid until it expires."}
+            </p>
+            <div className="profile-session-confirm-actions">
+              <button
+                className="profile-session-confirm-cancel"
+                disabled={Boolean(revokingSessionId)}
+                onClick={() => setSessionToConfirm(null)}
+                type="button"
+              >
+                Cancel
+              </button>
+              <button
+                className="profile-session-confirm-submit"
+                disabled={Boolean(revokingSessionId)}
+                onClick={() => void revokeAuthSession(sessionToConfirm)}
+                type="button"
+              >
+                {revokingSessionId === sessionToConfirm.sessionId
+                  ? sessionToConfirm.isCurrent ? "Signing out…" : "Removing…"
+                  : sessionToConfirm.isCurrent ? "Yes, sign out" : "Yes, remove device"}
+              </button>
+            </div>
+          </section>
+        </div>,
+        document.body,
+      )}
       {verificationModalOpen && (
         <AccountVerificationModal
           onClose={() => setVerificationModalOpen(false)}
           triggerRef={verificationTriggerRef}
         />
+      )}
+      {authenticatorRemovalOpen && typeof document !== "undefined" && createPortal(
+        <div
+          className="profile-authenticator-remove-backdrop"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !authenticatorRemovalBusy) closeAuthenticatorRemoval();
+          }}
+        >
+          <section
+            aria-describedby="authenticator-removal-description"
+            aria-labelledby="authenticator-removal-title"
+            aria-modal="true"
+            className="profile-authenticator-remove-dialog"
+            ref={authenticatorRemoveDialogRef}
+            role="dialog"
+            tabIndex={-1}
+          >
+            <button
+              aria-label="Close authenticator removal dialog"
+              className="profile-authenticator-remove-close"
+              disabled={authenticatorRemovalBusy}
+              onClick={closeAuthenticatorRemoval}
+              type="button"
+            >
+              <X aria-hidden="true" size={17} />
+            </button>
+            <span className="profile-authenticator-icon"><ShieldCheck aria-hidden="true" size={18} /></span>
+            <p className="banking-eyebrow">Confirm security change</p>
+            <h2 id="authenticator-removal-title">
+              {authenticatorEnabled ? "Remove authenticator?" : "Remove unfinished setup?"}
+            </h2>
+            <p className="profile-authenticator-remove-copy" id="authenticator-removal-description">
+              Enter your six-digit Service ID access code to confirm. This removes the authenticator factor only; your Orbit account and profile will remain.
+            </p>
+            <form className="profile-authenticator-removal-form" onSubmit={confirmAuthenticatorRemoval}>
+              <label htmlFor="authenticator-removal-code-1">Service ID access code</label>
+              <OneTimeCodeInput
+                autoComplete="new-password"
+                id="authenticator-removal-code"
+                label="Service ID access code"
+                masked
+                onChange={setAuthenticatorRemovalCode}
+                value={authenticatorRemovalCode}
+              />
+              {authenticatorRemovalError && (
+                <p className="profile-form-error" role="alert">{authenticatorRemovalError}</p>
+              )}
+              <div className="profile-authenticator-removal-actions">
+                <button
+                  className="profile-authenticator-removal-cancel"
+                  disabled={authenticatorRemovalBusy}
+                  onClick={closeAuthenticatorRemoval}
+                  type="button"
+                >
+                  Cancel
+                </button>
+                <button
+                  className="profile-authenticator-removal-confirm"
+                  disabled={authenticatorRemovalBusy || authenticatorRemovalCode.length !== 6}
+                  type="submit"
+                >
+                  {authenticatorRemovalBusy ? "Confirming…" : "Verify & remove"}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>,
+        document.body,
       )}
       <ScrollReveal />
     </div>

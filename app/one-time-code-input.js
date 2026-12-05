@@ -4,7 +4,16 @@ import { useRef } from "react";
 
 const codeLength = 6;
 
-export default function OneTimeCodeInput({ autoFocus = false, disabled = false, id, label, onChange, value }) {
+export default function OneTimeCodeInput({
+  autoComplete = "one-time-code",
+  autoFocus = false,
+  disabled = false,
+  id,
+  label,
+  masked = false,
+  onChange,
+  value,
+}) {
   const inputRefs = useRef([]);
 
   function updateDigits(startIndex, input) {
@@ -65,7 +74,7 @@ export default function OneTimeCodeInput({ autoFocus = false, disabled = false, 
       {Array.from({ length: codeLength }, (_, index) => (
         <input
           aria-label={`${label} digit ${index + 1}`}
-          autoComplete={index === 0 ? "one-time-code" : "off"}
+          autoComplete={index === 0 ? autoComplete : "off"}
           autoFocus={autoFocus && index === 0}
           disabled={disabled}
           id={`${id}-${index + 1}`}
@@ -80,7 +89,7 @@ export default function OneTimeCodeInput({ autoFocus = false, disabled = false, 
             inputRefs.current[index] = input;
           }}
           required
-          type="text"
+          type={masked ? "password" : "text"}
           value={value[index] || ""}
         />
       ))}

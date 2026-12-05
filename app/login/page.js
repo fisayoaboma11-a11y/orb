@@ -122,10 +122,20 @@ export default function LoginPage() {
     setIsSubmitting(true);
 
     try {
+      let deviceModel = "";
+      if (navigator.userAgentData?.getHighEntropyValues) {
+        try {
+          const hints = await navigator.userAgentData.getHighEntropyValues(["model"]);
+          deviceModel = typeof hints.model === "string" ? hints.model : "";
+        } catch {
+          deviceModel = "";
+        }
+      }
+
       const response = await fetch("/api/auth/service-id", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ serviceId, accessCode: password }),
+        body: JSON.stringify({ serviceId, accessCode: password, deviceModel }),
       });
       let result;
       try {

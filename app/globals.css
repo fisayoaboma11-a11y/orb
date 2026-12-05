@@ -3267,8 +3267,30 @@ h1, h2, h3 { font-family: var(--font-display); }
 .profile-authenticator-form .banking-submit-button { width: 100%; }
 .profile-authenticator-cancel { justify-self: center; padding: 5px 8px; border: 0; color: #778477; background: transparent; font-size: 8px; font-weight: 600; cursor: pointer; }
 .profile-authenticator-cancel:disabled { opacity: .6; cursor: wait; }
+.profile-authenticator-remove-button { justify-self: start; padding: 6px 8px; border: 1px solid #ead8d4; border-radius: 7px; color: #8d4a42; background: #fff8f6; font-size: 8px; font-weight: 650; cursor: pointer; }
+.profile-authenticator-remove-button:hover { border-color: #d7b6af; background: #fff2ef; }
+.profile-authenticator-remove-button:disabled { opacity: .6; cursor: wait; }
 .profile-authenticator-panel .profile-form-error,
 .profile-authenticator-panel .profile-form-success { margin-top: 9px; line-height: 1.5; }
+.profile-authenticator-remove-backdrop { position: fixed; inset: 0; z-index: 140; display: grid; place-items: center; overflow-y: auto; padding: 20px; background: rgba(8,15,10,.58); backdrop-filter: blur(5px); }
+.profile-authenticator-remove-dialog { position: relative; width: min(440px,calc(100vw - 32px)); padding: 26px; border: 1px solid #e4e9e1; border-radius: 16px; outline: 0; background: #fffefa; box-shadow: 0 25px 80px rgba(12,26,18,.3); }
+.profile-authenticator-remove-close { position: absolute; top: 12px; right: 12px; width: 31px; height: 31px; display: grid; place-items: center; border: 1px solid #e6ebe2; border-radius: 50%; color: #748176; background: #fff; cursor: pointer; }
+.profile-authenticator-remove-close:focus-visible,
+.profile-authenticator-remove-dialog button:focus-visible { outline: 3px solid rgba(117,146,101,.3); outline-offset: 2px; }
+.profile-authenticator-remove-dialog > .banking-eyebrow { margin: 15px 0 5px; color: #718969; font-size: 8px; }
+.profile-authenticator-remove-dialog h2 { margin: 0; color: #34463a; font: 650 21px var(--font-display); }
+.profile-authenticator-remove-copy { margin: 8px 0 17px; color: #7d897f; font-size: 10px; line-height: 1.6; }
+.profile-authenticator-removal-form { display: grid; gap: 8px; }
+.profile-authenticator-removal-form label { color: #657369; font-size: 9px; font-weight: 650; }
+.profile-authenticator-removal-form .totp-code-inputs { gap: 7px; }
+.profile-authenticator-removal-form .totp-code-inputs input { height: 44px; border-color: #dfe7dc; font-size: 16px; }
+.profile-authenticator-removal-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-top: 7px; }
+.profile-authenticator-removal-cancel,
+.profile-authenticator-removal-confirm { min-height: 43px; padding: 0 12px; border-radius: 8px; font-size: 10px; font-weight: 700; cursor: pointer; }
+.profile-authenticator-removal-cancel { border: 1px solid #e1e7de; color: #64716c; background: #fff; }
+.profile-authenticator-removal-confirm { border: 1px solid #8e4840; color: #fffefa; background: #8e4840; }
+.profile-authenticator-removal-cancel:disabled,
+.profile-authenticator-removal-confirm:disabled { opacity: .6; cursor: wait; }
 .profile-preferences-panel .banking-panel-heading { margin-bottom: 5px; }
 .profile-session-info p { display: grid; gap: 4px; margin: 0; }
 .profile-session-info b { color: #657460; font-size: 8px; }
@@ -6091,7 +6113,8 @@ h1, h2, h3 { font-family: var(--font-display); }
 }
 .profile-preferences-panel,
 .profile-service-panel,
-.profile-authenticator-panel {
+.profile-authenticator-panel,
+.profile-sessions-panel {
   padding: 20px;
   border-color: #e2e9df;
   border-radius: 15px;
@@ -6099,8 +6122,245 @@ h1, h2, h3 { font-family: var(--font-display); }
 }
 .profile-preferences-panel .banking-panel-heading,
 .profile-service-panel .banking-panel-heading,
-.profile-authenticator-panel .banking-panel-heading {
+.profile-authenticator-panel .banking-panel-heading,
+.profile-sessions-panel .banking-panel-heading {
   margin-bottom: 8px;
+}
+.profile-sessions-panel .banking-panel-heading h2 {
+  margin: 0;
+  color: #34463a;
+  font: 650 17px var(--font-display);
+}
+.profile-sessions-refresh {
+  min-height: 34px;
+  padding: 0 11px;
+  border: 1px solid #e1e7de;
+  border-radius: 8px;
+  color: #61745b;
+  background: #fffefa;
+  font-size: 9px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.profile-sessions-refresh:disabled,
+.profile-session-remove:disabled,
+.profile-sessions-signout-all:disabled,
+.profile-sessions-confirm button:disabled {
+  opacity: .6;
+  cursor: wait;
+}
+.profile-sessions-description {
+  margin: 0 0 13px;
+  color: #7d8981;
+  font-size: 9px;
+  line-height: 1.6;
+}
+.profile-sessions-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  border: 1px solid #e6ebe2;
+  border-radius: 10px;
+  list-style: none;
+  overflow: hidden;
+}
+.profile-session-item {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-bottom: 1px solid #e9eee6;
+}
+.profile-session-item:last-child {
+  border-bottom: 0;
+}
+.profile-session-copy {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.profile-session-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.profile-session-title b {
+  color: #46594b;
+  font-size: 9px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.profile-session-copy small {
+  color: #829087;
+  font-size: 8px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.profile-session-current {
+  padding: 3px 6px;
+  border-radius: 99px;
+  color: #507447;
+  background: #edf4e8;
+  font-size: 7px;
+  font-weight: 700;
+}
+.profile-session-remove {
+  min-height: 32px;
+  padding: 0 9px;
+  border: 1px solid #ead8d4;
+  border-radius: 7px;
+  color: #8d4a42;
+  background: #fff8f6;
+  font-size: 8px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.profile-session-remove.is-current {
+  border-color: #e1e7de;
+  color: #61745b;
+  background: #fffefa;
+}
+.profile-session-remove:hover {
+  border-color: #d7b6af;
+  background: #fff2ef;
+}
+.profile-session-remove.is-current:hover {
+  border-color: #b7c8ad;
+  background: #f3f7ef;
+}
+.profile-sessions-empty {
+  margin: 0;
+  padding: 15px 12px;
+  border: 1px solid #e6ebe2;
+  border-radius: 10px;
+  color: #829087;
+  font-size: 9px;
+  line-height: 1.5;
+}
+.profile-sessions-panel > .profile-form-error,
+.profile-sessions-panel > .profile-form-success {
+  margin: 0 0 10px;
+  line-height: 1.5;
+}
+.profile-sessions-signout-all {
+  min-height: 38px;
+  margin-top: 12px;
+  padding: 0 11px;
+  border: 1px solid #ead8d4;
+  border-radius: 8px;
+  color: #8d4a42;
+  background: #fff8f6;
+  font-size: 9px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.profile-sessions-confirm {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid #ead8d4;
+  border-radius: 10px;
+  background: #fff8f6;
+}
+.profile-sessions-confirm > b {
+  color: #71453f;
+  font-size: 10px;
+}
+.profile-sessions-confirm > p {
+  margin: 0;
+  color: #806b67;
+  font-size: 9px;
+  line-height: 1.5;
+}
+.profile-sessions-confirm > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.profile-sessions-confirm button {
+  min-height: 34px;
+  padding: 0 9px;
+  border: 1px solid #ead8d4;
+  border-radius: 7px;
+  color: #8d4a42;
+  background: #fff;
+  font-size: 8px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.profile-sessions-confirm button:last-child {
+  border-color: #8e4840;
+  color: #fffefa;
+  background: #8e4840;
+}
+.profile-session-confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 150;
+  display: grid;
+  place-items: center;
+  overflow-y: auto;
+  padding: 20px;
+  background: rgba(8,15,10,.58);
+  backdrop-filter: blur(7px);
+}
+.profile-session-confirm-dialog {
+  width: min(440px,calc(100vw - 32px));
+  padding: 26px;
+  border: 1px solid #e4e9e1;
+  border-radius: 16px;
+  outline: 0;
+  background: #fffefa;
+  box-shadow: 0 25px 80px rgba(12,26,18,.3);
+}
+.profile-session-confirm-dialog > .banking-eyebrow {
+  margin: 0 0 8px;
+  color: #718969;
+  font-size: 8px;
+}
+.profile-session-confirm-dialog h2 {
+  margin: 0;
+  color: #34463a;
+  font: 650 21px var(--font-display);
+  line-height: 1.3;
+}
+.profile-session-confirm-copy {
+  margin: 9px 0 20px;
+  color: #7d897f;
+  font-size: 10px;
+  line-height: 1.6;
+}
+.profile-session-confirm-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 9px;
+}
+.profile-session-confirm-actions button {
+  min-height: 43px;
+  padding: 0 12px;
+  border: 1px solid #e1e7de;
+  border-radius: 8px;
+  color: #64716c;
+  background: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.profile-session-confirm-actions .profile-session-confirm-submit {
+  border-color: #8e4840;
+  color: #fffefa;
+  background: #8e4840;
+}
+.profile-session-confirm-actions button:disabled {
+  opacity: .6;
+  cursor: wait;
+}
+.profile-session-confirm-actions button:focus-visible {
+  outline: 3px solid rgba(117,146,101,.3);
+  outline-offset: 2px;
 }
 .profile-preference-row {
   margin-top: 13px;
@@ -6159,7 +6419,8 @@ h1, h2, h3 { font-family: var(--font-display); }
 .banking-app[data-theme="dark"] .profile-details-panel,
 .banking-app[data-theme="dark"] .profile-preferences-panel,
 .banking-app[data-theme="dark"] .profile-service-panel,
-.banking-app[data-theme="dark"] .profile-authenticator-panel {
+.banking-app[data-theme="dark"] .profile-authenticator-panel,
+.banking-app[data-theme="dark"] .profile-sessions-panel {
   border-color: #293d2d;
   background:
     radial-gradient(ellipse at 100% 0%,rgba(39,86,46,.1),transparent 42%),
@@ -6215,8 +6476,59 @@ h1, h2, h3 { font-family: var(--font-display); }
 .banking-app[data-theme="dark"] .profile-details-panel .banking-panel-heading h2,
 .banking-app[data-theme="dark"] .profile-preferences-panel .banking-panel-heading h2,
 .banking-app[data-theme="dark"] .profile-service-panel .banking-panel-heading h2,
-.banking-app[data-theme="dark"] .profile-authenticator-panel .banking-panel-heading h2 {
+.banking-app[data-theme="dark"] .profile-authenticator-panel .banking-panel-heading h2,
+.banking-app[data-theme="dark"] .profile-sessions-panel .banking-panel-heading h2 {
   color: #edf4ed;
+}
+.banking-app[data-theme="dark"] .profile-sessions-description,
+.banking-app[data-theme="dark"] .profile-session-copy small {
+  color: #a6b6a8;
+}
+.banking-app[data-theme="dark"] .profile-sessions-refresh,
+.banking-app[data-theme="dark"] .profile-session-remove.is-current {
+  border-color: #304934;
+  color: #c8d8ca;
+  background: #14251a;
+}
+.banking-app[data-theme="dark"] .profile-sessions-list,
+.banking-app[data-theme="dark"] .profile-sessions-empty {
+  border-color: #304934;
+}
+.banking-app[data-theme="dark"] .profile-session-item {
+  border-bottom-color: #283e2e;
+}
+.banking-app[data-theme="dark"] .profile-session-title b {
+  color: #dce8dd;
+}
+.banking-app[data-theme="dark"] .profile-session-current {
+  color: #d4e5c4;
+  background: #203d29;
+}
+.banking-app[data-theme="dark"] .profile-session-remove,
+.banking-app[data-theme="dark"] .profile-sessions-signout-all,
+.banking-app[data-theme="dark"] .profile-sessions-confirm {
+  border-color: #63423d;
+  color: #ffb1a3;
+  background: #281916;
+}
+.banking-app[data-theme="dark"] .profile-sessions-empty {
+  color: #a6b6a8;
+}
+.banking-app[data-theme="dark"] .profile-sessions-confirm > b {
+  color: #ffd2ca;
+}
+.banking-app[data-theme="dark"] .profile-sessions-confirm > p {
+  color: #d4aaa2;
+}
+.banking-app[data-theme="dark"] .profile-sessions-confirm button {
+  border-color: #63423d;
+  color: #ffb1a3;
+  background: #111a13;
+}
+.banking-app[data-theme="dark"] .profile-sessions-confirm button:last-child {
+  border-color: #a45a50;
+  color: #fffefa;
+  background: #8e4840;
 }
 .banking-app[data-theme="dark"] .profile-authenticator-icon { color: #c8dfb8; background: #203d29; }
 .banking-app[data-theme="dark"] .profile-authenticator-copy,
@@ -6358,7 +6670,8 @@ h1, h2, h3 { font-family: var(--font-display); }
   }
   .profile-preferences-panel,
   .profile-service-panel,
-  .profile-authenticator-panel {
+  .profile-authenticator-panel,
+  .profile-sessions-panel {
     padding: 16px;
   }
 }
