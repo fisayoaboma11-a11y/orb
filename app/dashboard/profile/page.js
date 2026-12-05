@@ -230,6 +230,9 @@ export default function ProfilePage() {
   const verificationTriggerRef = useRef(null);
   const authenticatorRemoveTriggerRef = useRef(null);
   const authenticatorRemoveDialogRef = useRef(null);
+  const authenticatorLinkTriggerRef = useRef(null);
+  const authenticatorLinkDialogRef = useRef(null);
+  const authenticatorLinkPinInputRef = useRef(null);
   const sessionConfirmationTriggerRef = useRef(null);
   const sessionConfirmationDialogRef = useRef(null);
   const revokingSessionIdRef = useRef("");
@@ -238,6 +241,12 @@ export default function ProfilePage() {
   const [authenticatorRemovalBusy, setAuthenticatorRemovalBusy] = useState(false);
   const [authenticatorRemovalCode, setAuthenticatorRemovalCode] = useState("");
   const [authenticatorRemovalError, setAuthenticatorRemovalError] = useState("");
+  const [authenticatorRemovalFactorId, setAuthenticatorRemovalFactorId] = useState("");
+  const [authenticatorLinkPinOpen, setAuthenticatorLinkPinOpen] = useState(false);
+  const [authenticatorLinkPin, setAuthenticatorLinkPin] = useState("");
+  const [authenticatorLinkPinError, setAuthenticatorLinkPinError] = useState("");
+  const [authenticatorLinkPinBusy, setAuthenticatorLinkPinBusy] = useState(false);
+  const [authenticatorLinkDeviceName, setAuthenticatorLinkDeviceName] = useState("Linked device");
   const [authSessions, setAuthSessions] = useState([]);
   const [authSessionsLoading, setAuthSessionsLoading] = useState(true);
   const [authSessionsError, setAuthSessionsError] = useState("");
@@ -267,6 +276,7 @@ export default function ProfilePage() {
   const [authenticatorStatusLoaded, setAuthenticatorStatusLoaded] = useState(false);
   const [authenticatorBusy, setAuthenticatorBusy] = useState(false);
   const [authenticatorFactorId, setAuthenticatorFactorId] = useState("");
+  const [authenticatorFactors, setAuthenticatorFactors] = useState([]);
   const [authenticatorSetup, setAuthenticatorSetup] = useState(null);
   const [authenticatorCode, setAuthenticatorCode] = useState("");
   const [authenticatorError, setAuthenticatorError] = useState("");
@@ -287,6 +297,7 @@ export default function ProfilePage() {
         ));
         if (active) {
           setAuthenticatorEnabled(Boolean(verifiedFactor));
+          setAuthenticatorFactors(data.totp.filter((factor) => factor.status === "verified"));
           setAuthenticatorFactorId(verifiedFactor?.id || pendingFactor?.id || "");
           setAuthenticatorStatusLoaded(true);
         }
@@ -346,6 +357,38 @@ export default function ProfilePage() {
       document.body.style.overflow = previousOverflow;
     };
   }, [authenticatorRemovalBusy, authenticatorRemovalOpen]);
+
+  useEffect(() => {
+    if (!authenticatorLinkPinOpen) return undefined;
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    authenticatorLinkPinInputRef.current?.focus();
+
+    function handleAuthenticatorLinkKeyDown(event) {
+      if (event.key === "Escape" && !authenticatorLinkPinBusy) {
+        closeAuthenticatorLinkPin();
+      }
+      if (event.key === "Tab") {
+        const focusable = authenticatorLinkDialogRef.current?.querySelectorAll("button:not(:disabled), input:not(:disabled)");
+        const first = focusable?.[0];
+        const last = focusable?.[focusable.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last?.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first?.focus();
+        }
+      }
+    }
+
+    document.addEventListener("keydown", handleAuthenticatorLinkKeyDown);
+    return () => {
+      document.removeEventListener("keydown", handleAuthenticatorLinkKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [authenticatorLinkPinBusy, authenticatorLinkPinOpen]);
 
   useEffect(() => {
     if (!sessionToConfirm) return undefined;
@@ -523,14 +566,77 @@ export default function ProfilePage() {
     );
   }
 
-  async function startAuthenticatorSetup() {
+  function openAuthenticatorLinkPin(event) {
+    authenticatorLinkTriggerRef.current = event.currentTarget;
+    setAuthenticatorLinkDeviceName("Linked device");
+    setAuthenticatorLinkPin("");
+    setAuthenticatorLinkPinError("");
+    setAuthenticatorLinkPinOpen(true);
+  }
+
+  function closeAuthenticatorLinkPin() {
+    if (authenticatorLinkPinBusy) return;
+    setAuthenticatorLinkPinOpen(false);
+    setAuthenticatorLinkPin("");
+    setAuthenticatorLinkPinError("");
+    window.requestAnimationFrame(() => authenticatorLinkTriggerRef.current?.focus());
+  }
+
+  async function approveAuthenticatorLink(event) {
+    event.preventDefault();
+    setAuthenticatorLinkPinError("");
+    if (!/^\d{4}$/.test(authenticatorLinkPin)) {
+      setAuthenticatorLinkPinError("Enter the four-digit card PIN.");
+      return;
+    }
+
+    setAuthenticatorLinkPinBusy(true);
+    try {
+      const { data: sessionData, error: sessionError } = await getSupabaseClient().auth.getSession();
+      if (sessionError) throw new Error(`Your sign-in could not be verified: ${sessionError.message}`);
+      if (!sessionData.session?.access_token) throw new Error("Your session has expired. Sign in again.");
+
+      const response = await fetch("/api/card-control-pin", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${sessionData.session.access_token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ pin: authenticatorLinkPin }),
+      });
+      let result;
+      try {
+        result = await response.json();
+      } catch {
+        throw new Error("PIN verification returned an unreadable response.");
+      }
+      if (!response.ok) {
+        throw new Error(typeof result.error === "string" ? result.error : "PIN verification failed.");
+      }
+      if (result.verified !== true) throw new Error("PIN verification could not be completed.");
+
+      const friendlyName = authenticatorLinkDeviceName.trim().slice(0, 40) || "Linked device";
+      setAuthenticatorLinkPinOpen(false);
+      setAuthenticatorLinkPin("");
+      await startAuthenticatorSetup(friendlyName);
+    } catch (caughtError) {
+      setAuthenticatorLinkPinError(caughtError instanceof Error
+        ? caughtError.message
+        : "PIN verification is unavailable.");
+    } finally {
+      setAuthenticatorLinkPinBusy(false);
+      window.requestAnimationFrame(() => authenticatorLinkTriggerRef.current?.focus());
+    }
+  }
+
+  async function startAuthenticatorSetup(friendlyName = "Google Authenticator") {
     setAuthenticatorError("");
     setAuthenticatorMessage("");
     setAuthenticatorBusy(true);
     try {
       const { data, error } = await getSupabaseClient().auth.mfa.enroll({
         factorType: "totp",
-        friendlyName: "Google Authenticator",
+        friendlyName,
         issuer: "Orbit",
       });
       if (error) throw new Error(`Authenticator setup could not start: ${error.message}`);
@@ -538,9 +644,10 @@ export default function ProfilePage() {
         throw new Error("Supabase returned incomplete authenticator setup details.");
       }
 
-      setAuthenticatorFactorId(data.id);
+      if (!authenticatorEnabled) setAuthenticatorFactorId(data.id);
       setAuthenticatorSetup({
         factorId: data.id,
+        friendlyName,
         qrImageUrl: makeAuthenticatorQrDataUrl(data.totp.qr_code),
         secret: data.totp.secret,
       });
@@ -586,12 +693,21 @@ export default function ProfilePage() {
         throw new Error("The authenticator was verified, but the secure session could not be upgraded.");
       }
 
-      setAuthenticatorEnabled(true);
-      setAuthenticatorFactorId(authenticatorSetup.factorId);
+      const { data: factors, error: factorsError } = await supabase.auth.mfa.listFactors();
+      if (factorsError) throw new Error(`The new authenticator was verified, but the factor list could not be refreshed: ${factorsError.message}`);
+      const verifiedFactors = factors.totp.filter((factor) => factor.status === "verified");
+      setAuthenticatorFactors(verifiedFactors);
+      setAuthenticatorEnabled(verifiedFactors.length > 0);
+      setAuthenticatorFactorId((currentFactorId) => (
+        verifiedFactors.find((factor) => factor.id === currentFactorId)?.id
+        || verifiedFactors[0]?.id
+        || authenticatorSetup.factorId
+      ));
+      setAuthenticatorStatusLoaded(true);
       setAuthenticatorSetup(null);
       setAuthenticatorCode("");
       setSecretCopied(false);
-      setAuthenticatorMessage("Google Authenticator is set up. You’ll be asked for a current code when you sign in.");
+      setAuthenticatorMessage(`${authenticatorSetup.friendlyName || "Authenticator"} added. You’ll be asked for a current code when you sign in.`);
     } catch (caughtError) {
       setAuthenticatorCode("");
       setAuthenticatorError(caughtError instanceof Error
@@ -602,8 +718,9 @@ export default function ProfilePage() {
     }
   }
 
-  function openAuthenticatorRemoval(event) {
+  function openAuthenticatorRemoval(event, factorId = authenticatorFactorId) {
     authenticatorRemoveTriggerRef.current = event.currentTarget;
+    setAuthenticatorRemovalFactorId(factorId);
     setAuthenticatorRemovalCode("");
     setAuthenticatorRemovalError("");
     setAuthenticatorRemovalOpen(true);
@@ -611,6 +728,7 @@ export default function ProfilePage() {
 
   function closeAuthenticatorRemoval() {
     setAuthenticatorRemovalOpen(false);
+    setAuthenticatorRemovalFactorId("");
     setAuthenticatorRemovalCode("");
     setAuthenticatorRemovalError("");
     window.requestAnimationFrame(() => authenticatorRemoveTriggerRef.current?.focus());
@@ -654,10 +772,11 @@ export default function ProfilePage() {
         throw new Error("The access code was not confirmed. The authenticator was not removed.");
       }
 
-      const { error: unenrollError } = await supabase.auth.mfa.unenroll({ factorId: authenticatorFactorId });
+      if (!authenticatorRemovalFactorId) throw new Error("Choose the authenticator to remove, then try again.");
+      const { error: unenrollError } = await supabase.auth.mfa.unenroll({ factorId: authenticatorRemovalFactorId });
       if (unenrollError) throw new Error(`The authenticator could not be removed: ${unenrollError.message}`);
 
-      setAuthenticatorSetup(null);
+      if (authenticatorSetup?.factorId === authenticatorRemovalFactorId) setAuthenticatorSetup(null);
       setAuthenticatorCode("");
       setSecretCopied(false);
       const { data: factors, error: factorsError } = await supabase.auth.mfa.listFactors();
@@ -675,6 +794,7 @@ export default function ProfilePage() {
         factor.factor_type === "totp" && factor.status === "unverified"
       ));
       setAuthenticatorEnabled(Boolean(remainingFactor));
+      setAuthenticatorFactors(factors.totp.filter((factor) => factor.status === "verified"));
       setAuthenticatorFactorId(remainingFactor?.id || pendingFactor?.id || "");
       setAuthenticatorStatusLoaded(true);
       setAuthenticatorMessage(remainingFactor
@@ -863,24 +983,13 @@ export default function ProfilePage() {
               <p className="profile-authenticator-copy" role="status">Checking authenticator status…</p>
             ) : !authenticatorStatusLoaded ? (
               <p className="profile-authenticator-copy">Authenticator status is unavailable. Refresh the page before changing setup.</p>
-            ) : authenticatorEnabled ? (
-              <div className="profile-authenticator-enabled">
-                <span><Check aria-hidden="true" size={15} /> Enabled</span>
-                <p>Use a current code from your authenticator app after entering your Service ID and access code.</p>
-                <button
-                  className="profile-authenticator-remove-button"
-                  disabled={authenticatorRemovalBusy}
-                  onClick={openAuthenticatorRemoval}
-                  type="button"
-                >
-                  Remove authenticator
-                </button>
-              </div>
             ) : authenticatorSetup ? (
               <div className="profile-authenticator-setup">
-                <p className="profile-authenticator-copy">Scan this code in Google Authenticator, or enter the setup key manually.</p>
+                <p className="profile-authenticator-copy">
+                  Scan this QR code on {authenticatorSetup.friendlyName || "your other device"}, or enter the setup key manually. The current authenticator remains active until you remove it.
+                </p>
                 <img
-                  alt="Authenticator app setup QR code"
+                  alt={`${authenticatorSetup.friendlyName || "Linked device"} authenticator setup QR code`}
                   className="profile-authenticator-qr"
                   src={authenticatorSetup.qrImageUrl}
                 />
@@ -899,7 +1008,7 @@ export default function ProfilePage() {
                   </button>
                 </div>
                 <form className="profile-authenticator-form" onSubmit={verifyAuthenticatorSetup}>
-                  <label htmlFor="profile-authenticator-code-1">Enter the six-digit code to finish setup</label>
+                  <label htmlFor="profile-authenticator-code-1">Enter the six-digit code from that device to finish linking</label>
                   <OneTimeCodeInput
                     id="profile-authenticator-code"
                     label="Authenticator setup code"
@@ -907,16 +1016,46 @@ export default function ProfilePage() {
                     value={authenticatorCode}
                   />
                   <button className="banking-submit-button" disabled={authenticatorBusy} type="submit">
-                    {authenticatorBusy ? "Verifying…" : "Verify authenticator"}
+                    {authenticatorBusy ? "Verifying…" : "Verify and link device"}
                   </button>
                 </form>
                 <button
                   className="profile-authenticator-cancel"
                   disabled={authenticatorBusy}
-                  onClick={openAuthenticatorRemoval}
+                  onClick={(event) => openAuthenticatorRemoval(event, authenticatorSetup.factorId)}
                   type="button"
                 >
-                  Remove setup
+                  Cancel setup
+                </button>
+              </div>
+            ) : authenticatorEnabled ? (
+              <div className="profile-authenticator-enabled">
+                <span><Check aria-hidden="true" size={15} /> Enabled</span>
+                <p>Use a current code from a registered authenticator after entering your Service ID and access code.</p>
+                <p>Each linked device has a separate authenticator entry. Choose the matching device at sign-in.</p>
+                <div className="profile-authenticator-factor-list">
+                  {authenticatorFactors.map((factor, index) => (
+                    <div className="profile-authenticator-factor" key={factor.id}>
+                      <span>{factor.friendly_name || `Authenticator ${index + 1}`}</span>
+                      <button
+                        className="profile-authenticator-remove-button"
+                        disabled={authenticatorBusy || authenticatorRemovalBusy}
+                        onClick={(event) => openAuthenticatorRemoval(event, factor.id)}
+                        type="button"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                <button
+                  className="banking-submit-button"
+                  disabled={authenticatorBusy || authenticatorRemovalBusy}
+                  onClick={openAuthenticatorLinkPin}
+                  ref={authenticatorLinkTriggerRef}
+                  type="button"
+                >
+                  {authenticatorBusy ? "Preparing…" : "Link another device"}
                 </button>
               </div>
             ) : authenticatorFactorId ? (
@@ -1151,6 +1290,87 @@ export default function ProfilePage() {
           triggerRef={verificationTriggerRef}
         />
       )}
+      {authenticatorLinkPinOpen && typeof document !== "undefined" && createPortal(
+        <div
+          className="profile-authenticator-remove-backdrop"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !authenticatorLinkPinBusy) closeAuthenticatorLinkPin();
+          }}
+        >
+          <section
+            aria-describedby="authenticator-link-description"
+            aria-labelledby="authenticator-link-title"
+            aria-modal="true"
+            className="profile-authenticator-remove-dialog"
+            ref={authenticatorLinkDialogRef}
+            role="dialog"
+            tabIndex={-1}
+          >
+            <button
+              aria-label="Close link authenticator dialog"
+              className="profile-authenticator-remove-close"
+              disabled={authenticatorLinkPinBusy}
+              onClick={closeAuthenticatorLinkPin}
+              type="button"
+            >
+              <X aria-hidden="true" size={17} />
+            </button>
+            <span className="profile-authenticator-icon"><ShieldCheck aria-hidden="true" size={18} /></span>
+            <p className="banking-eyebrow">Approve new authenticator</p>
+            <h2 id="authenticator-link-title">Link another device</h2>
+            <p className="profile-authenticator-remove-copy" id="authenticator-link-description">
+              Verify your card PIN to reveal a one-time setup QR code and key for a new authenticator entry. Your existing authenticator stays active.
+            </p>
+            <form className="profile-authenticator-removal-form" onSubmit={approveAuthenticatorLink}>
+              <label htmlFor="authenticator-link-device-name">Device name</label>
+              <input
+                autoComplete="off"
+                id="authenticator-link-device-name"
+                maxLength={40}
+                onChange={(event) => setAuthenticatorLinkDeviceName(event.target.value)}
+                placeholder="e.g. Personal phone"
+                value={authenticatorLinkDeviceName}
+              />
+              <label htmlFor="authenticator-link-pin">Four-digit card PIN</label>
+              <input
+                autoComplete="off"
+                id="authenticator-link-pin"
+                inputMode="numeric"
+                maxLength={4}
+                onChange={(event) => {
+                  setAuthenticatorLinkPin(event.target.value.replace(/\D/g, "").slice(0, 4));
+                  setAuthenticatorLinkPinError("");
+                }}
+                ref={authenticatorLinkPinInputRef}
+                required
+                type="password"
+                value={authenticatorLinkPin}
+              />
+              {authenticatorLinkPinError && (
+                <p className="profile-form-error" role="alert">{authenticatorLinkPinError}</p>
+              )}
+              <div className="profile-authenticator-removal-actions">
+                <button
+                  className="profile-authenticator-removal-cancel"
+                  disabled={authenticatorLinkPinBusy}
+                  onClick={closeAuthenticatorLinkPin}
+                  type="button"
+                >
+                  Cancel
+                </button>
+                <button
+                  className="profile-authenticator-removal-confirm"
+                  disabled={authenticatorLinkPinBusy || authenticatorLinkPin.length !== 4}
+                  type="submit"
+                >
+                  {authenticatorLinkPinBusy ? "Verifying…" : "Verify PIN"}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>,
+        document.body,
+      )}
       {authenticatorRemovalOpen && typeof document !== "undefined" && createPortal(
         <div
           className="profile-authenticator-remove-backdrop"
@@ -1179,10 +1399,12 @@ export default function ProfilePage() {
             <span className="profile-authenticator-icon"><ShieldCheck aria-hidden="true" size={18} /></span>
             <p className="banking-eyebrow">Confirm security change</p>
             <h2 id="authenticator-removal-title">
-              {authenticatorEnabled ? "Remove authenticator?" : "Remove unfinished setup?"}
+              {authenticatorSetup?.factorId === authenticatorRemovalFactorId
+                ? "Remove unfinished setup?"
+                : authenticatorEnabled ? "Remove authenticator?" : "Remove unfinished setup?"}
             </h2>
             <p className="profile-authenticator-remove-copy" id="authenticator-removal-description">
-              Enter your six-digit Service ID access code to confirm. This removes the authenticator factor only; your Orbit account and profile will remain.
+              Enter your six-digit Service ID access code to confirm. This removes only the selected authenticator factor; your Orbit account and profile will remain.
             </p>
             <form className="profile-authenticator-removal-form" onSubmit={confirmAuthenticatorRemoval}>
               <label htmlFor="authenticator-removal-code-1">Service ID access code</label>

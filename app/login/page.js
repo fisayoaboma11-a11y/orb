@@ -14,6 +14,7 @@ export default function LoginPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [authenticatorStep, setAuthenticatorStep] = useState(false);
   const [authenticatorFactorId, setAuthenticatorFactorId] = useState("");
+  const [authenticatorFactors, setAuthenticatorFactors] = useState([]);
   const [authenticatorCode, setAuthenticatorCode] = useState("");
   const [requestAccessOpen, setRequestAccessOpen] = useState(false);
   const requestAccessModalRef = useRef(null);
@@ -100,13 +101,14 @@ export default function LoginPage() {
 
     const { data: factors, error: factorsError } = await client.auth.mfa.listFactors();
     if (factorsError) throw new Error(`Authenticator factor could not be loaded: ${factorsError.message}`);
-    const factor = factors.totp.find((candidate) => candidate.status === "verified");
-    if (!factor) {
+    const verifiedFactors = factors.totp.filter((candidate) => candidate.status === "verified");
+    if (verifiedFactors.length === 0) {
       throw new Error("This account requires an authenticator app, but no verified authenticator was found. Contact support.");
     }
     if (!isCurrent()) return null;
 
-    setAuthenticatorFactorId(factor.id);
+    setAuthenticatorFactors(verifiedFactors);
+    setAuthenticatorFactorId(verifiedFactors[0].id);
     setAuthenticatorCode("");
     setAuthenticatorStep(true);
     return true;
@@ -217,6 +219,7 @@ export default function LoginPage() {
       if (signOutError) throw new Error(`The current session could not be cleared: ${signOutError.message}`);
       setAuthenticatorStep(false);
       setAuthenticatorFactorId("");
+      setAuthenticatorFactors([]);
       setAuthenticatorCode("");
       setServiceId("");
       setPassword("");
@@ -263,6 +266,27 @@ export default function LoginPage() {
           >
             {authenticatorStep ? (
               <>
+                {authenticatorFactors.length > 1 && (
+                  <>
+                    <label htmlFor="authenticator-factor">Authenticator device</label>
+                    <select
+                      autoComplete="off"
+                      id="authenticator-factor"
+                      onChange={(event) => {
+                        setAuthenticatorFactorId(event.target.value);
+                        setAuthenticatorCode("");
+                        setError("");
+                      }}
+                      value={authenticatorFactorId}
+                    >
+                      {authenticatorFactors.map((factor, index) => (
+                        <option key={factor.id} value={factor.id}>
+                          {factor.friendly_name || `Authenticator ${index + 1}`}
+                        </option>
+                      ))}
+                    </select>
+                  </>
+                )}
                 <label htmlFor="authenticator-code-1">Authenticator code</label>
                 <OneTimeCodeInput
                   autoFocus

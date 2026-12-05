@@ -1160,6 +1160,7 @@ h1, h2, h3 { font-family: var(--font-display); }
 .auth-form { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
 .auth-form label { margin-top: 7px; color: #35423b; font-size: 11px; font-weight: 700; }
 .auth-form input,
+.auth-form select,
 .transaction-filters input,
 .transaction-filters select {
   width: 100%;
@@ -1173,6 +1174,7 @@ h1, h2, h3 { font-family: var(--font-display); }
   font: 400 16px var(--font-body);
 }
 .auth-form input:focus,
+.auth-form select:focus,
 .transaction-filters input:focus,
 .transaction-filters select:focus { border-color: #70905c; box-shadow: 0 0 0 3px rgba(112,144,92,.12); }
 .totp-code-inputs { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); gap: 8px; width: 100%; }
@@ -3252,6 +3254,9 @@ h1, h2, h3 { font-family: var(--font-display); }
 .profile-authenticator-enabled { display: grid; gap: 8px; padding: 12px; border: 1px solid #e3ecdc; border-radius: 10px; background: #f7faf4; }
 .profile-authenticator-enabled > span { display: inline-flex; align-items: center; gap: 6px; color: #507447; font-size: 10px; font-weight: 700; }
 .profile-authenticator-enabled p { margin: 0; color: #718071; font-size: 9px; line-height: 1.55; }
+.profile-authenticator-factor-list { display: grid; gap: 7px; }
+.profile-authenticator-factor { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 9px; border: 1px solid #e3ecdc; border-radius: 8px; background: #fffefa; }
+.profile-authenticator-factor > span { min-width: 0; color: #536156; font-size: 9px; font-weight: 650; overflow-wrap: anywhere; }
 .profile-authenticator-setup { display: grid; gap: 11px; }
 .profile-authenticator-qr { width: 156px; height: 156px; justify-self: center; padding: 8px; border: 1px solid #e5e9e1; border-radius: 10px; background: #fff; }
 .profile-authenticator-secret { display: grid; gap: 7px; padding: 11px; border: 1px solid #e7ece3; border-radius: 9px; background: #f8faf6; }
@@ -3282,6 +3287,8 @@ h1, h2, h3 { font-family: var(--font-display); }
 .profile-authenticator-remove-copy { margin: 8px 0 17px; color: #7d897f; font-size: 10px; line-height: 1.6; }
 .profile-authenticator-removal-form { display: grid; gap: 8px; }
 .profile-authenticator-removal-form label { color: #657369; font-size: 9px; font-weight: 650; }
+.profile-authenticator-removal-form > input { width: 100%; min-height: 42px; padding: 0 11px; border: 1px solid #dfe7dc; border-radius: 8px; outline: none; color: #34463a; background: #fff; font: 500 13px var(--font-body); }
+.profile-authenticator-removal-form > input:focus { border-color: #91aa82; box-shadow: 0 0 0 3px rgba(145,170,130,.12); }
 .profile-authenticator-removal-form .totp-code-inputs { gap: 7px; }
 .profile-authenticator-removal-form .totp-code-inputs input { height: 44px; border-color: #dfe7dc; font-size: 16px; }
 .profile-authenticator-removal-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-top: 7px; }
@@ -6535,6 +6542,8 @@ h1, h2, h3 { font-family: var(--font-display); }
 .banking-app[data-theme="dark"] .profile-authenticator-enabled p { color: #a6b6a8; }
 .banking-app[data-theme="dark"] .profile-authenticator-enabled,
 .banking-app[data-theme="dark"] .profile-authenticator-secret { border-color: #304934; background: #14251a; }
+.banking-app[data-theme="dark"] .profile-authenticator-factor { border-color: #304934; background: #111d14; }
+.banking-app[data-theme="dark"] .profile-authenticator-factor > span { color: #dce8dd; }
 .banking-app[data-theme="dark"] .profile-authenticator-enabled > span,
 .banking-app[data-theme="dark"] .profile-authenticator-secret code { color: #dce8dd; }
 .banking-app[data-theme="dark"] .profile-authenticator-secret > span,
