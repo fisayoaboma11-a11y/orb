@@ -1,25 +1,11 @@
-import { isIP } from "node:net";
 import { getServiceIdAuthEmail } from "../../../../lib/service-id-auth";
+import { getSessionRequestMetadata, recordSessionMetadata } from "../../../../lib/session-metadata";
 
 function jsonResponse(body, status = 200) {
   return Response.json(body, {
     status,
     headers: { "Cache-Control": "no-store" },
   });
-}
-
-function getVercelLocationPart(request, headerName) {
-  const rawValue = request.headers.get(headerName);
-  if (!rawValue) return null;
-
-  let value = rawValue;
-  try {
-    value = decodeURIComponent(rawValue);
-  } catch {
-    value = rawValue;
-  }
-  const normalized = value.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 100);
-  return normalized && !/^(?:unknown|n\/a|none)$/i.test(normalized) ? normalized : null;
 }
 
 export async function POST(request) {
@@ -87,37 +73,14 @@ export async function POST(request) {
     return jsonResponse({ error: "Supabase returned an incomplete sign-in response." }, 502);
   }
 
-  if (request.headers.has("x-vercel-id")) {
-    const forwardedIp = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "";
-    const clientIp = isIP(forwardedIp) ? forwardedIp : null;
-    const sessionMetadata = {
-      p_client_ip: clientIp,
-      p_location_city: getVercelLocationPart(request, "x-vercel-ip-city"),
-      p_location_region: getVercelLocationPart(request, "x-vercel-ip-country-region"),
-      p_location_country: getVercelLocationPart(request, "x-vercel-ip-country"),
-    };
-
-    if (Object.values(sessionMetadata).some(Boolean)) {
-      try {
-        const metadataResponse = await fetch(`${projectUrl}/rest/v1/rpc/orbit_record_my_auth_session_metadata`, {
-          method: "POST",
-          cache: "no-store",
-          signal: AbortSignal.timeout(3000),
-          headers: {
-            apikey: publishableKey,
-            Authorization: `Bearer ${session.access_token}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(sessionMetadata),
-        });
-        if (!metadataResponse.ok) {
-          console.error("Session IP and location metadata could not be saved.", {
-            status: metadataResponse.status,
-          });
-        }
-      } catch {
-        console.error("Session IP and location metadata could not be saved because Supabase is unavailable.");
-      }
+  const sessionMetadata = getSessionRequestMetadata(request);
+  if (Object.values(sessionMetadata).some(Boolean)) {
+    try {
+      await recordSessionMetadata(projectUrl, publishableKey, session.access_token, sessionMetadata);
+    } catch (caughtError) {
+      console.error("Session IP and location metadata could not be saved.", {
+        error: caughtError instanceof Error ? caughtError.message : "Unknown metadata error.",
+      });
     }
   }
 

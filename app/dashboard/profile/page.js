@@ -241,6 +241,7 @@ export default function ProfilePage() {
   const [authSessions, setAuthSessions] = useState([]);
   const [authSessionsLoading, setAuthSessionsLoading] = useState(true);
   const [authSessionsError, setAuthSessionsError] = useState("");
+  const [authSessionsMetadataWarning, setAuthSessionsMetadataWarning] = useState("");
   const [authSessionsMessage, setAuthSessionsMessage] = useState("");
   const [revokingSessionId, setRevokingSessionId] = useState("");
   const [sessionToConfirm, setSessionToConfirm] = useState(null);
@@ -308,7 +309,7 @@ export default function ProfilePage() {
 
   useEffect(() => {
     let active = true;
-    void loadAuthSessions(() => active);
+    void refreshAuthSessions(() => active);
     return () => {
       active = false;
     };
@@ -419,6 +420,32 @@ export default function ProfilePage() {
     } finally {
       if (isCurrent()) setAuthSessionsLoading(false);
     }
+  }
+
+  async function refreshAuthSessions(isCurrent = () => true) {
+    setAuthSessionsMetadataWarning("");
+    let metadataWarning = "";
+    try {
+      const { data, error } = await getSupabaseClient().auth.getSession();
+      if (error) throw error;
+      if (!data.session?.access_token) throw new Error("The current sign-in could not be verified.");
+
+      const response = await fetch("/api/auth/session-metadata", {
+        method: "POST",
+        cache: "no-store",
+        headers: { Authorization: `Bearer ${data.session.access_token}` },
+      });
+      if (!response.ok) throw new Error("The session metadata endpoint returned an error.");
+      const metadataResult = await response.json();
+      if (metadataResult.saved !== true) {
+        metadataWarning = "Vercel did not provide IP or location details for this refresh; unavailable fields cannot be filled in.";
+      }
+    } catch {
+      metadataWarning = "This device’s IP and location could not be refreshed. Check that the latest Supabase session metadata migration is applied.";
+    }
+
+    await loadAuthSessions(isCurrent);
+    if (isCurrent() && metadataWarning) setAuthSessionsMetadataWarning(metadataWarning);
   }
 
   async function revokeAuthSession(session) {
@@ -933,7 +960,7 @@ export default function ProfilePage() {
                 disabled={authSessionsLoading || Boolean(revokingSessionId) || signingOutAll}
                 onClick={() => {
                   setAuthSessionsMessage("");
-                  void loadAuthSessions();
+                  void refreshAuthSessions();
                 }}
                 type="button"
               >
@@ -944,6 +971,7 @@ export default function ProfilePage() {
               Review browsers, devices, sign-in IPs, and approximate Vercel locations. Location can be inaccurate with VPNs or mobile networks. Older sessions may not have network details until you sign in again. Removing a device blocks its next session refresh, though its current access token may remain valid until it expires.
             </p>
             {authSessionsError && <p className="profile-form-error" role="alert">{authSessionsError}</p>}
+            {authSessionsMetadataWarning && <p className="profile-form-error" role="status">{authSessionsMetadataWarning}</p>}
             {authSessionsMessage && <p className="profile-form-success" role="status">{authSessionsMessage}</p>}
             {authSessionsLoading ? (
               <p className="profile-sessions-empty" role="status">Loading signed-in devices…</p>
