@@ -215,6 +215,31 @@ function ProfileField({
   );
 }
 
+async function verifyCardControlPin(pin) {
+  const { data: sessionData, error: sessionError } = await getSupabaseClient().auth.getSession();
+  if (sessionError) throw new Error(`Your sign-in could not be verified: ${sessionError.message}`);
+  if (!sessionData.session?.access_token) throw new Error("Your session has expired. Sign in again.");
+
+  const response = await fetch("/api/card-control-pin", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${sessionData.session.access_token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ pin }),
+  });
+  let result;
+  try {
+    result = await response.json();
+  } catch {
+    throw new Error("PIN verification returned an unreadable response.");
+  }
+  if (!response.ok) {
+    throw new Error(typeof result.error === "string" ? result.error : "PIN verification failed.");
+  }
+  if (result.verified !== true) throw new Error("PIN verification could not be completed.");
+}
+
 export default function ProfilePage() {
   const {
     user,
@@ -234,6 +259,9 @@ export default function ProfilePage() {
   const authenticatorLinkDialogRef = useRef(null);
   const sessionConfirmationTriggerRef = useRef(null);
   const sessionConfirmationDialogRef = useRef(null);
+  const sessionPinTriggerRef = useRef(null);
+  const sessionPinDialogRef = useRef(null);
+  const sessionPinFallbackRef = useRef(null);
   const revokingSessionIdRef = useRef("");
   const [verificationModalOpen, setVerificationModalOpen] = useState(false);
   const [authenticatorRemovalOpen, setAuthenticatorRemovalOpen] = useState(false);
@@ -255,6 +283,10 @@ export default function ProfilePage() {
   const [sessionToConfirm, setSessionToConfirm] = useState(null);
   const [signOutAllConfirmOpen, setSignOutAllConfirmOpen] = useState(false);
   const [signingOutAll, setSigningOutAll] = useState(false);
+  const [sessionPinAction, setSessionPinAction] = useState(null);
+  const [sessionPin, setSessionPin] = useState("");
+  const [sessionPinError, setSessionPinError] = useState("");
+  const [sessionPinBusy, setSessionPinBusy] = useState(false);
   const profileFields = {
     legalName: personalProfile?.legalName || "",
     email: personalProfile?.email || "",
@@ -388,6 +420,38 @@ export default function ProfilePage() {
       document.body.style.overflow = previousOverflow;
     };
   }, [authenticatorLinkPinBusy, authenticatorLinkPinOpen]);
+
+  useEffect(() => {
+    if (!sessionPinAction) return undefined;
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    sessionPinDialogRef.current?.querySelector(".totp-code-inputs input")?.focus();
+
+    function handleSessionPinKeyDown(event) {
+      if (event.key === "Escape" && !sessionPinBusy) {
+        closeSessionPin();
+      }
+      if (event.key === "Tab") {
+        const focusable = sessionPinDialogRef.current?.querySelectorAll("button:not(:disabled), input:not(:disabled)");
+        const first = focusable?.[0];
+        const last = focusable?.[focusable.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last?.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first?.focus();
+        }
+      }
+    }
+
+    document.addEventListener("keydown", handleSessionPinKeyDown);
+    return () => {
+      document.removeEventListener("keydown", handleSessionPinKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [sessionPinAction, sessionPinBusy]);
 
   useEffect(() => {
     if (!sessionToConfirm) return undefined;
@@ -527,6 +591,60 @@ export default function ProfilePage() {
     }
   }
 
+  function requestSessionPin(action) {
+    sessionPinTriggerRef.current = action.type === "all"
+      ? sessionPinFallbackRef.current
+      : sessionConfirmationTriggerRef.current;
+    setSessionPin("");
+    setSessionPinError("");
+    setSessionToConfirm(null);
+    setSignOutAllConfirmOpen(false);
+    setSessionPinAction(action);
+  }
+
+  function closeSessionPin() {
+    if (sessionPinBusy) return;
+    setSessionPinAction(null);
+    setSessionPin("");
+    setSessionPinError("");
+    window.requestAnimationFrame(() => {
+      if (sessionPinTriggerRef.current?.isConnected) {
+        sessionPinTriggerRef.current.focus();
+      } else {
+        sessionPinFallbackRef.current?.focus();
+      }
+    });
+  }
+
+  async function confirmSessionPin(event) {
+    event.preventDefault();
+    setSessionPinError("");
+    if (!/^\d{4}$/.test(sessionPin)) {
+      setSessionPinError("Enter the four-digit card PIN.");
+      return;
+    }
+    if (!sessionPinAction) return;
+
+    setSessionPinBusy(true);
+    try {
+      await verifyCardControlPin(sessionPin);
+      const action = sessionPinAction;
+      setSessionPinAction(null);
+      setSessionPin("");
+      if (action.type === "all") {
+        await signOutAllSessions();
+      } else {
+        await revokeAuthSession(action.session);
+      }
+    } catch (caughtError) {
+      setSessionPinError(caughtError instanceof Error
+        ? caughtError.message
+        : "PIN verification is unavailable.");
+    } finally {
+      setSessionPinBusy(false);
+    }
+  }
+
   async function signOutAllSessions() {
     setAuthSessionsError("");
     setAuthSessionsMessage("");
@@ -591,28 +709,7 @@ export default function ProfilePage() {
 
     setAuthenticatorLinkPinBusy(true);
     try {
-      const { data: sessionData, error: sessionError } = await getSupabaseClient().auth.getSession();
-      if (sessionError) throw new Error(`Your sign-in could not be verified: ${sessionError.message}`);
-      if (!sessionData.session?.access_token) throw new Error("Your session has expired. Sign in again.");
-
-      const response = await fetch("/api/card-control-pin", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${sessionData.session.access_token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ pin: authenticatorLinkPin }),
-      });
-      let result;
-      try {
-        result = await response.json();
-      } catch {
-        throw new Error("PIN verification returned an unreadable response.");
-      }
-      if (!response.ok) {
-        throw new Error(typeof result.error === "string" ? result.error : "PIN verification failed.");
-      }
-      if (result.verified !== true) throw new Error("PIN verification could not be completed.");
+      await verifyCardControlPin(authenticatorLinkPin);
 
       const friendlyName = authenticatorLinkDeviceName.trim().slice(0, 40) || "Linked device";
       setAuthenticatorLinkPinOpen(false);
@@ -1096,6 +1193,7 @@ export default function ProfilePage() {
                 aria-label="Refresh signed-in devices"
                 className="profile-sessions-refresh"
                 disabled={authSessionsLoading || Boolean(revokingSessionId) || signingOutAll}
+                ref={sessionPinFallbackRef}
                 onClick={() => {
                   setAuthSessionsMessage("");
                   void refreshAuthSessions();
@@ -1177,8 +1275,12 @@ export default function ProfilePage() {
                   >
                     Cancel
                   </button>
-                  <button disabled={signingOutAll} onClick={() => void signOutAllSessions()} type="button">
-                    {signingOutAll ? "Signing out…" : "Sign out all devices"}
+                  <button
+                    disabled={signingOutAll}
+                    onClick={() => requestSessionPin({ type: "all" })}
+                    type="button"
+                  >
+                    Continue to PIN
                   </button>
                 </div>
               </div>
@@ -1271,14 +1373,82 @@ export default function ProfilePage() {
               <button
                 className="profile-session-confirm-submit"
                 disabled={Boolean(revokingSessionId)}
-                onClick={() => void revokeAuthSession(sessionToConfirm)}
+                onClick={() => requestSessionPin({ type: "device", session: sessionToConfirm })}
                 type="button"
               >
-                {revokingSessionId === sessionToConfirm.sessionId
-                  ? sessionToConfirm.isCurrent ? "Signing out…" : "Removing…"
-                  : sessionToConfirm.isCurrent ? "Yes, sign out" : "Yes, remove device"}
+                Continue to PIN
               </button>
             </div>
+          </section>
+        </div>,
+        document.body,
+      )}
+      {sessionPinAction && typeof document !== "undefined" && createPortal(
+        <div
+          className="profile-authenticator-remove-backdrop profile-session-pin-backdrop"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !sessionPinBusy) closeSessionPin();
+          }}
+        >
+          <section
+            aria-describedby="session-pin-description"
+            aria-labelledby="session-pin-title"
+            aria-modal="true"
+            className="profile-authenticator-remove-dialog"
+            ref={sessionPinDialogRef}
+            role="dialog"
+            tabIndex={-1}
+          >
+            <span className="profile-authenticator-icon"><ShieldCheck aria-hidden="true" size={18} /></span>
+            <p className="banking-eyebrow">Device security</p>
+            <h2 id="session-pin-title">Confirm with card PIN</h2>
+            <p className="profile-authenticator-remove-copy" id="session-pin-description">
+              Enter your four-digit card PIN to {sessionPinAction.type === "all"
+                ? "sign out all devices"
+                : sessionPinAction.session.isCurrent
+                  ? "sign out this device"
+                  : "remove this device"}.
+            </p>
+            <form className="profile-authenticator-removal-form" onSubmit={confirmSessionPin}>
+              <label htmlFor="session-card-pin-1">Four-digit card PIN</label>
+              <OneTimeCodeInput
+                autoComplete="off"
+                disabled={sessionPinBusy}
+                id="session-card-pin"
+                label="Card PIN"
+                length={4}
+                masked
+                onChange={(value) => {
+                  setSessionPin(value);
+                  setSessionPinError("");
+                }}
+                value={sessionPin}
+              />
+              {sessionPinError && (
+                <p className="profile-form-error" role="alert">{sessionPinError}</p>
+              )}
+              <div className="profile-authenticator-removal-actions">
+                <button
+                  className="profile-authenticator-removal-cancel"
+                  disabled={sessionPinBusy}
+                  onClick={closeSessionPin}
+                  type="button"
+                >
+                  Cancel
+                </button>
+                <button
+                  className="profile-authenticator-removal-confirm"
+                  disabled={sessionPinBusy || sessionPin.length !== 4}
+                  type="submit"
+                >
+                  {sessionPinBusy
+                    ? "Verifying…"
+                    : sessionPinAction.type === "all"
+                      ? "Verify PIN & sign out"
+                      : "Verify PIN & continue"}
+                </button>
+              </div>
+            </form>
           </section>
         </div>,
         document.body,

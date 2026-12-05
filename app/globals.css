@@ -6315,6 +6315,7 @@ h1, h2, h3 { font-family: var(--font-display); }
   background: rgba(8,15,10,.58);
   backdrop-filter: blur(7px);
 }
+.profile-session-pin-backdrop { z-index: 160; }
 .profile-session-confirm-dialog {
   width: min(440px,calc(100vw - 32px));
   padding: 26px;
