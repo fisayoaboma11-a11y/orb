@@ -168,6 +168,13 @@ export default function DashboardLayout({ children }) {
       async function loadAuthenticatedData() {
         if (!active || activeUserId !== session.user.id || activeRequestId !== requestId) return;
         try {
+          const { data: assurance, error: assuranceError } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+          if (assuranceError) throw assuranceError;
+          if (assurance?.nextLevel === "aal2" && assurance.currentLevel !== "aal2") {
+            router.replace("/login");
+            return;
+          }
+
           const preferencesKey = `orbit-dashboard-preferences:${session.user.id}`;
           const savedPreferences = window.sessionStorage.getItem(preferencesKey);
           if (savedPreferences) {

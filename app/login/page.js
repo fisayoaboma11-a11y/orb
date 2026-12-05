@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { getSupabaseClient } from "../../lib/supabase-client";
+import OneTimeCodeInput from "../one-time-code-input";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -11,6 +12,9 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [authenticatorStep, setAuthenticatorStep] = useState(false);
+  const [authenticatorFactorId, setAuthenticatorFactorId] = useState("");
+  const [authenticatorCode, setAuthenticatorCode] = useState("");
   const [requestAccessOpen, setRequestAccessOpen] = useState(false);
   const requestAccessModalRef = useRef(null);
   const requestAccessTriggerRef = useRef(null);
@@ -26,20 +30,25 @@ export default function LoginPage() {
       return undefined;
     }
 
-    supabase.auth.getSession().then(({ data, error: sessionError }) => {
-      if (!active) return;
-      if (sessionError) {
-        setError("Could not restore your saved session. Sign in again to continue.");
-        return;
+    async function restoreSession() {
+      try {
+        const { data, error: sessionError } = await supabase.auth.getSession();
+        if (!active) return;
+        if (sessionError) throw sessionError;
+        if (!data.session) return;
+
+        const requiresAuthenticator = await prepareAuthenticatorStep(() => active);
+        if (active && !requiresAuthenticator) router.replace("/dashboard");
+      } catch (sessionError) {
+        if (active) {
+          setError(sessionError instanceof Error
+            ? `Could not restore your saved session: ${sessionError.message}`
+            : "Could not restore your saved session. Sign in again to continue.");
+        }
       }
-      if (data.session) router.replace("/dashboard");
-    }).catch((sessionError) => {
-      if (active) {
-        setError(sessionError instanceof Error
-          ? `Could not restore your saved session: ${sessionError.message}`
-          : "Could not restore your saved session. Sign in again to continue.");
-      }
-    });
+    }
+
+    void restoreSession();
 
     return () => {
       active = false;
@@ -83,6 +92,26 @@ export default function LoginPage() {
     requestAccessTriggerRef.current?.focus();
   }
 
+  async function prepareAuthenticatorStep(isCurrent = () => true) {
+    const client = getSupabaseClient();
+    const { data: assurance, error: assuranceError } = await client.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (assuranceError) throw new Error(`Authenticator status could not be checked: ${assuranceError.message}`);
+    if (assurance?.currentLevel === "aal2" || assurance?.nextLevel !== "aal2") return false;
+
+    const { data: factors, error: factorsError } = await client.auth.mfa.listFactors();
+    if (factorsError) throw new Error(`Authenticator factor could not be loaded: ${factorsError.message}`);
+    const factor = factors.totp.find((candidate) => candidate.status === "verified");
+    if (!factor) {
+      throw new Error("This account requires an authenticator app, but no verified authenticator was found. Contact support.");
+    }
+    if (!isCurrent()) return null;
+
+    setAuthenticatorFactorId(factor.id);
+    setAuthenticatorCode("");
+    setAuthenticatorStep(true);
+    return true;
+  }
+
   async function signIn(event) {
     event.preventDefault();
     setError("");
@@ -124,9 +153,67 @@ export default function LoginPage() {
         return;
       }
 
+      setPassword("");
+      const requiresAuthenticator = await prepareAuthenticatorStep();
+      if (!requiresAuthenticator) router.replace("/dashboard");
+    } catch (caughtError) {
+      setError(caughtError instanceof Error
+        ? `Sign-in could not be completed: ${caughtError.message}`
+        : "The sign-in service is unavailable. Check your connection and try again.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  async function verifyAuthenticator(event) {
+    event.preventDefault();
+    setError("");
+    if (!/^\d{6}$/.test(authenticatorCode)) {
+      setError("Enter the six-digit code from your authenticator app.");
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const client = getSupabaseClient();
+      const { error: verifyError } = await client.auth.mfa.challengeAndVerify({
+        factorId: authenticatorFactorId,
+        code: authenticatorCode,
+      });
+      if (verifyError) throw new Error(`Authenticator verification failed: ${verifyError.message}`);
+
+      const { data: assurance, error: assuranceError } = await client.auth.mfa.getAuthenticatorAssuranceLevel();
+      if (assuranceError) throw new Error(`Authenticator status could not be confirmed: ${assuranceError.message}`);
+      if (assurance?.currentLevel !== "aal2") {
+        throw new Error("The authenticator code was accepted, but the secure session could not be upgraded.");
+      }
+
       router.replace("/dashboard");
-    } catch {
-      setError("The sign-in service is unavailable. Check your connection and try again.");
+    } catch (caughtError) {
+      setAuthenticatorCode("");
+      setError(caughtError instanceof Error
+        ? caughtError.message
+        : "Authenticator verification failed. Check the code and try again.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  async function useDifferentCredentials() {
+    setIsSubmitting(true);
+    setError("");
+    try {
+      const { error: signOutError } = await getSupabaseClient().auth.signOut({ scope: "local" });
+      if (signOutError) throw new Error(`The current session could not be cleared: ${signOutError.message}`);
+      setAuthenticatorStep(false);
+      setAuthenticatorFactorId("");
+      setAuthenticatorCode("");
+      setServiceId("");
+      setPassword("");
+    } catch (caughtError) {
+      setError(caughtError instanceof Error
+        ? caughtError.message
+        : "The current session could not be cleared.");
     } finally {
       setIsSubmitting(false);
     }
@@ -151,60 +238,98 @@ export default function LoginPage() {
 
         <section className="auth-card" aria-labelledby="login-title">
           <p className="auth-kicker">Verified military personnel</p>
-          <h2 id="login-title">Access Orbit</h2>
-          <p className="auth-intro">Enter your issued credentials to establish command access.</p>
+          <h2 id="login-title">{authenticatorStep ? "Verify your identity" : "Access Orbit"}</h2>
+          <p className="auth-intro">
+            {authenticatorStep
+              ? "Enter the current six-digit code from your authenticator app."
+              : "Enter your issued credentials to establish command access."}
+          </p>
 
-          <form aria-busy={isSubmitting} autoComplete="off" className="auth-form" onSubmit={signIn}>
-            <label htmlFor="service-id">Service ID</label>
-            <input
-              autoComplete="new-password"
-              id="service-id"
-              maxLength={32}
-              name="service-id"
-              onChange={(event) => setServiceId(event.target.value)}
-              placeholder="Enter Service ID"
-              required
-              value={serviceId}
-            />
+          <form
+            aria-busy={isSubmitting}
+            autoComplete="off"
+            className="auth-form"
+            onSubmit={authenticatorStep ? verifyAuthenticator : signIn}
+          >
+            {authenticatorStep ? (
+              <>
+                <label htmlFor="authenticator-code-1">Authenticator code</label>
+                <OneTimeCodeInput
+                  autoFocus
+                  id="authenticator-code"
+                  label="Authenticator code"
+                  onChange={setAuthenticatorCode}
+                  value={authenticatorCode}
+                />
+              </>
+            ) : (
+              <>
+                <label htmlFor="service-id">Service ID</label>
+                <input
+                  autoComplete="new-password"
+                  id="service-id"
+                  maxLength={32}
+                  name="service-id"
+                  onChange={(event) => setServiceId(event.target.value)}
+                  placeholder="Enter Service ID"
+                  required
+                  value={serviceId}
+                />
 
-            <label htmlFor="password">Access code</label>
-            <div className="password-field">
-              <input
-                autoComplete="new-password"
-                id="password"
-                  inputMode="numeric"
-                  maxLength={6}
-                name="password"
-                  onChange={(event) => setPassword(event.target.value.replace(/\D/g, "").slice(0, 6))}
-                  pattern="[0-9]{6}"
-                placeholder="Enter access code"
-                required
-                type={showPassword ? "text" : "password"}
-                  title="Enter a six-digit access code"
-                value={password}
-              />
-              <button type="button" onClick={() => setShowPassword((visible) => !visible)}>
-                {showPassword ? "Conceal" : "Reveal"}
-              </button>
-            </div>
+                <label htmlFor="password">Access code</label>
+                <div className="password-field">
+                  <input
+                    autoComplete="new-password"
+                    id="password"
+                    inputMode="numeric"
+                    maxLength={6}
+                    name="password"
+                    onChange={(event) => setPassword(event.target.value.replace(/\D/g, "").slice(0, 6))}
+                    pattern="[0-9]{6}"
+                    placeholder="Enter access code"
+                    required
+                    type={showPassword ? "text" : "password"}
+                    title="Enter a six-digit access code"
+                    value={password}
+                  />
+                  <button type="button" onClick={() => setShowPassword((visible) => !visible)}>
+                    {showPassword ? "Conceal" : "Reveal"}
+                  </button>
+                </div>
+              </>
+            )}
 
             {error && <p className="auth-error" role="alert">{error}</p>}
             <button aria-busy={isSubmitting} className="auth-submit" disabled={isSubmitting} type="submit">
               {isSubmitting && <span aria-hidden="true" className="auth-loading-spinner" />}
-              {isSubmitting ? "Establishing access…" : "Establish access"}
+              {isSubmitting
+                ? (authenticatorStep ? "Verifying code…" : "Establishing access…")
+                : (authenticatorStep ? "Verify & continue" : "Establish access")}
             </button>
+            {authenticatorStep && (
+              <button
+                className="auth-mfa-back"
+                disabled={isSubmitting}
+                onClick={useDifferentCredentials}
+                type="button"
+              >
+                Use a different Service ID
+              </button>
+            )}
           </form>
 
-          <p className="auth-switch">
-            Awaiting clearance?{" "}
-            <button
-              onClick={() => setRequestAccessOpen(true)}
-              ref={requestAccessTriggerRef}
-              type="button"
-            >
-              Request access
-            </button>
-          </p>
+          {!authenticatorStep && (
+            <p className="auth-switch">
+              Awaiting clearance?{" "}
+              <button
+                onClick={() => setRequestAccessOpen(true)}
+                ref={requestAccessTriggerRef}
+                type="button"
+              >
+                Request access
+              </button>
+            </p>
+          )}
         </section>
       </main>
       {requestAccessOpen && (
@@ -257,7 +382,7 @@ export default function LoginPage() {
               <span aria-hidden="true" className="auth-loading-orbit"><span /></span>
               <div>
                 <p className="auth-loading-label">Secure access</p>
-                <strong>Verifying your credentials</strong>
+                <strong>{authenticatorStep ? "Verifying your authenticator code" : "Verifying your credentials"}</strong>
                 <p className="auth-loading-copy">This should only take a moment.</p>
               </div>
             </div>

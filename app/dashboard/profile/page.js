@@ -1,14 +1,44 @@
 "use client";
 
 import Link from "next/link";
-import { Camera, Pencil, Trash2 } from "lucide-react";
-import { useRef, useState } from "react";
+import { Camera, Check, Copy, Pencil, ShieldCheck, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { AppIcon } from "../dashboard-components";
 import { useDashboard } from "../dashboard-context";
 import AccountVerificationModal from "../account-verification-modal";
 import ScrollReveal from "../../scroll-reveal";
+import OneTimeCodeInput from "../../one-time-code-input";
+import { getSupabaseClient } from "../../../lib/supabase-client";
 
 const maxProfilePhotoBytes = 5 * 1024 * 1024;
+
+function makeAuthenticatorQrDataUrl(value) {
+  let svg = value.trim();
+  if (svg.startsWith("data:image/svg+xml")) {
+    const commaIndex = svg.indexOf(",");
+    if (commaIndex < 0) throw new Error("Supabase returned an invalid authenticator QR code.");
+
+    const metadata = svg.slice(0, commaIndex);
+    const payload = svg.slice(commaIndex + 1);
+    if (metadata.endsWith(";base64")) {
+      const binary = atob(payload);
+      svg = new TextDecoder().decode(Uint8Array.from(binary, (character) => character.charCodeAt(0)));
+    } else {
+      svg = payload.startsWith("<") ? payload : decodeURIComponent(payload);
+    }
+  } else if (svg.startsWith("%3C") || svg.startsWith("%3c")) {
+    svg = decodeURIComponent(svg);
+  }
+
+  if (!/<svg\b/i.test(svg)) throw new Error("Supabase returned an invalid authenticator QR code.");
+
+  const bytes = new TextEncoder().encode(svg);
+  let binary = "";
+  bytes.forEach((byte) => {
+    binary += String.fromCharCode(byte);
+  });
+  return `data:image/svg+xml;base64,${btoa(binary)}`;
+}
 
 function decodeImageFile(file) {
   return new Promise((resolve, reject) => {
@@ -107,6 +137,50 @@ export default function ProfilePage() {
   const [photoError, setPhotoError] = useState("");
   const [photoMessage, setPhotoMessage] = useState("");
   const [processingPhoto, setProcessingPhoto] = useState(false);
+  const [authenticatorEnabled, setAuthenticatorEnabled] = useState(false);
+  const [authenticatorLoading, setAuthenticatorLoading] = useState(true);
+  const [authenticatorStatusLoaded, setAuthenticatorStatusLoaded] = useState(false);
+  const [authenticatorBusy, setAuthenticatorBusy] = useState(false);
+  const [authenticatorFactorId, setAuthenticatorFactorId] = useState("");
+  const [authenticatorSetup, setAuthenticatorSetup] = useState(null);
+  const [authenticatorCode, setAuthenticatorCode] = useState("");
+  const [authenticatorError, setAuthenticatorError] = useState("");
+  const [authenticatorMessage, setAuthenticatorMessage] = useState("");
+  const [secretCopied, setSecretCopied] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadAuthenticatorFactors() {
+      try {
+        const { data, error } = await getSupabaseClient().auth.mfa.listFactors();
+        if (error) throw error;
+
+        const verifiedFactor = data.totp?.find((factor) => factor.status === "verified");
+        const pendingFactor = data.all?.find((factor) => (
+          factor.factor_type === "totp" && factor.status === "unverified"
+        ));
+        if (active) {
+          setAuthenticatorEnabled(Boolean(verifiedFactor));
+          setAuthenticatorFactorId(verifiedFactor?.id || pendingFactor?.id || "");
+          setAuthenticatorStatusLoaded(true);
+        }
+      } catch (caughtError) {
+        if (active) {
+          setAuthenticatorError(caughtError instanceof Error
+            ? `Authenticator status could not be loaded: ${caughtError.message}`
+            : "Authenticator status could not be loaded.");
+        }
+      } finally {
+        if (active) setAuthenticatorLoading(false);
+      }
+    }
+
+    void loadAuthenticatorFactors();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   function showSecurityRequirements(trigger) {
     verificationTriggerRef.current = trigger;
@@ -127,6 +201,118 @@ export default function ProfilePage() {
         value={field === "displayName" ? user : profileFields[field]}
       />
     );
+  }
+
+  async function startAuthenticatorSetup() {
+    setAuthenticatorError("");
+    setAuthenticatorMessage("");
+    setAuthenticatorBusy(true);
+    try {
+      const { data, error } = await getSupabaseClient().auth.mfa.enroll({
+        factorType: "totp",
+        friendlyName: "Google Authenticator",
+        issuer: "Orbit",
+      });
+      if (error) throw new Error(`Authenticator setup could not start: ${error.message}`);
+      if (!data?.id || !data.totp?.secret || !data.totp.qr_code) {
+        throw new Error("Supabase returned incomplete authenticator setup details.");
+      }
+
+      setAuthenticatorFactorId(data.id);
+      setAuthenticatorSetup({
+        factorId: data.id,
+        qrImageUrl: makeAuthenticatorQrDataUrl(data.totp.qr_code),
+        secret: data.totp.secret,
+      });
+      setAuthenticatorCode("");
+      setSecretCopied(false);
+    } catch (caughtError) {
+      setAuthenticatorError(caughtError instanceof Error
+        ? caughtError.message
+        : "Authenticator setup could not start.");
+    } finally {
+      setAuthenticatorBusy(false);
+    }
+  }
+
+  async function verifyAuthenticatorSetup(event) {
+    event.preventDefault();
+    setAuthenticatorError("");
+    setAuthenticatorMessage("");
+    if (!authenticatorSetup || !/^\d{6}$/.test(authenticatorCode)) {
+      setAuthenticatorError("Enter the six-digit code from your authenticator app.");
+      return;
+    }
+
+    setAuthenticatorBusy(true);
+    try {
+      const supabase = getSupabaseClient();
+      const { data: challenge, error: challengeError } = await supabase.auth.mfa.challenge({
+        factorId: authenticatorSetup.factorId,
+      });
+      if (challengeError) throw new Error(`Authenticator challenge could not be created: ${challengeError.message}`);
+      if (!challenge?.id) throw new Error("Supabase returned an incomplete authenticator challenge.");
+
+      const { error: verifyError } = await supabase.auth.mfa.verify({
+        factorId: authenticatorSetup.factorId,
+        challengeId: challenge.id,
+        code: authenticatorCode,
+      });
+      if (verifyError) throw new Error(`That authenticator code could not be verified: ${verifyError.message}`);
+
+      const { data: assurance, error: assuranceError } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+      if (assuranceError) throw new Error(`Authenticator status could not be confirmed: ${assuranceError.message}`);
+      if (assurance?.currentLevel !== "aal2") {
+        throw new Error("The authenticator was verified, but the secure session could not be upgraded.");
+      }
+
+      setAuthenticatorEnabled(true);
+      setAuthenticatorFactorId(authenticatorSetup.factorId);
+      setAuthenticatorSetup(null);
+      setAuthenticatorCode("");
+      setSecretCopied(false);
+      setAuthenticatorMessage("Google Authenticator is set up. You’ll be asked for a current code when you sign in.");
+    } catch (caughtError) {
+      setAuthenticatorCode("");
+      setAuthenticatorError(caughtError instanceof Error
+        ? caughtError.message
+        : "Authenticator setup could not be verified.");
+    } finally {
+      setAuthenticatorBusy(false);
+    }
+  }
+
+  async function cancelAuthenticatorSetup() {
+    if (!authenticatorFactorId || authenticatorEnabled) return;
+
+    setAuthenticatorError("");
+    setAuthenticatorMessage("");
+    setAuthenticatorBusy(true);
+    try {
+      const { error } = await getSupabaseClient().auth.mfa.unenroll({ factorId: authenticatorFactorId });
+      if (error) throw new Error(`Incomplete authenticator setup could not be removed: ${error.message}`);
+      setAuthenticatorFactorId("");
+      setAuthenticatorSetup(null);
+      setAuthenticatorCode("");
+      setSecretCopied(false);
+      setAuthenticatorMessage("Incomplete authenticator setup was removed.");
+    } catch (caughtError) {
+      setAuthenticatorError(caughtError instanceof Error
+        ? caughtError.message
+        : "Incomplete authenticator setup could not be removed.");
+    } finally {
+      setAuthenticatorBusy(false);
+    }
+  }
+
+  async function copyAuthenticatorSecret() {
+    if (!authenticatorSetup) return;
+    try {
+      await navigator.clipboard.writeText(authenticatorSetup.secret);
+      setSecretCopied(true);
+    } catch {
+      setAuthenticatorError("The key could not be copied. Select it and copy it manually.");
+    }
   }
 
   async function handlePhotoSelection(event) {
@@ -282,6 +468,95 @@ export default function ProfilePage() {
         </section>
 
         <aside className="profile-side-column">
+          <section className="banking-panel profile-authenticator-panel" data-reveal="right">
+            <div className="banking-panel-heading">
+              <div><p className="banking-eyebrow">Sign-in security</p><h2>Authenticator app</h2></div>
+              <span className="profile-authenticator-icon"><ShieldCheck aria-hidden="true" size={18} /></span>
+            </div>
+            {authenticatorLoading ? (
+              <p className="profile-authenticator-copy" role="status">Checking authenticator status…</p>
+            ) : !authenticatorStatusLoaded ? (
+              <p className="profile-authenticator-copy">Authenticator status is unavailable. Refresh the page before changing setup.</p>
+            ) : authenticatorEnabled ? (
+              <div className="profile-authenticator-enabled">
+                <span><Check aria-hidden="true" size={15} /> Enabled</span>
+                <p>Use a current code from your authenticator app after entering your Service ID and access code.</p>
+              </div>
+            ) : authenticatorSetup ? (
+              <div className="profile-authenticator-setup">
+                <p className="profile-authenticator-copy">Scan this code in Google Authenticator, or enter the setup key manually.</p>
+                <img
+                  alt="Authenticator app setup QR code"
+                  className="profile-authenticator-qr"
+                  src={authenticatorSetup.qrImageUrl}
+                />
+                <div className="profile-authenticator-secret">
+                  <span>Manual setup key</span>
+                  <code>{authenticatorSetup.secret}</code>
+                  <button
+                    aria-label={secretCopied ? "Setup key copied" : "Copy setup key"}
+                    className="profile-authenticator-copy-button"
+                    disabled={secretCopied}
+                    onClick={copyAuthenticatorSecret}
+                    type="button"
+                  >
+                    {secretCopied ? <Check aria-hidden="true" size={14} /> : <Copy aria-hidden="true" size={14} />}
+                    {secretCopied ? "Copied" : "Copy key"}
+                  </button>
+                </div>
+                <form className="profile-authenticator-form" onSubmit={verifyAuthenticatorSetup}>
+                  <label htmlFor="profile-authenticator-code-1">Enter the six-digit code to finish setup</label>
+                  <OneTimeCodeInput
+                    id="profile-authenticator-code"
+                    label="Authenticator setup code"
+                    onChange={setAuthenticatorCode}
+                    value={authenticatorCode}
+                  />
+                  <button className="banking-submit-button" disabled={authenticatorBusy} type="submit">
+                    {authenticatorBusy ? "Verifying…" : "Verify authenticator"}
+                  </button>
+                </form>
+                <button
+                  className="profile-authenticator-cancel"
+                  disabled={authenticatorBusy}
+                  onClick={cancelAuthenticatorSetup}
+                  type="button"
+                >
+                  Cancel setup
+                </button>
+              </div>
+            ) : authenticatorFactorId ? (
+              <div className="profile-authenticator-enabled">
+                <p>There is an unfinished authenticator setup on this account.</p>
+                <button
+                  className="profile-authenticator-cancel"
+                  disabled={authenticatorBusy}
+                  onClick={cancelAuthenticatorSetup}
+                  type="button"
+                >
+                  {authenticatorBusy ? "Removing…" : "Remove unfinished setup"}
+                </button>
+              </div>
+            ) : (
+              <div className="profile-authenticator-setup">
+                <p className="profile-authenticator-copy">Add an authenticator app for a second sign-in step. Google Authenticator and other TOTP apps are supported.</p>
+                <button
+                  className="banking-submit-button"
+                  disabled={authenticatorBusy}
+                  onClick={startAuthenticatorSetup}
+                  type="button"
+                >
+                  {authenticatorBusy ? "Preparing setup…" : "Set up authenticator"}
+                </button>
+              </div>
+            )}
+            {authenticatorError && <p className="profile-form-error" role="alert">{authenticatorError}</p>}
+            {authenticatorMessage && <p className="profile-form-success" role="status">{authenticatorMessage}</p>}
+            {!authenticatorLoading && (
+              <p className="profile-note">Keep your setup key private. Orbit will never ask you to share it.</p>
+            )}
+          </section>
+
           <section className="banking-panel profile-preferences-panel" data-reveal="right">
             <div className="banking-panel-heading"><div><p className="banking-eyebrow">Preferences</p><h2>Privacy &amp; session</h2></div></div>
             <div className="profile-preference-row">
