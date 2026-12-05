@@ -6073,10 +6073,7 @@ h1, h2, h3 { font-family: var(--font-display); }
   font-weight: 600;
 }
 .profile-field-control {
-  display: grid;
-  grid-template-columns: minmax(0,1fr) auto;
-  align-items: center;
-  gap: 5px;
+  display: block;
   min-width: 0;
 }
 .profile-field-grid input {
@@ -6089,27 +6086,50 @@ h1, h2, h3 { font-family: var(--font-display); }
   background: #f6f8f2;
   cursor: not-allowed;
 }
-.profile-field-icon-button {
-  width: 32px;
-  height: 32px;
-  flex: 0 0 32px;
+.profile-edit-controls {
   display: grid;
-  place-items: center;
-  padding: 0;
+  gap: 10px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid #edf0e9;
+}
+.profile-edit-hint {
+  margin: 0;
+  color: #829087;
+  font-size: 9px;
+  line-height: 1.5;
+}
+.profile-edit-unlock {
+  justify-self: start;
+  width: auto;
+  min-width: 150px;
+  margin: 0;
+}
+.profile-edit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+.profile-edit-actions .banking-submit-button,
+.profile-edit-lock {
+  width: auto;
+  min-width: 130px;
+  min-height: 40px;
+  margin: 0;
+}
+.profile-edit-lock {
+  padding: 0 12px;
   border: 1px solid #e1e7de;
   border-radius: 8px;
-  color: #61745b;
-  background: #fffefa;
+  color: #64716c;
+  background: #fff;
+  font-size: 10px;
+  font-weight: 700;
   cursor: pointer;
-  transition: background .16s ease, color .16s ease, border-color .16s ease;
 }
-.profile-field-icon-button:hover {
-  border-color: #b7c8ad;
-  background: #f3f7ef;
-}
-.profile-field-icon-button:focus-visible {
-  outline: 3px solid rgba(117,146,101,.2);
-  outline-offset: 2px;
+.profile-edit-lock:disabled {
+  opacity: .6;
+  cursor: wait;
 }
 .profile-note {
   margin-top: 14px;
@@ -6576,14 +6596,12 @@ h1, h2, h3 { font-family: var(--font-display); }
   color: #9bad9e;
   cursor: not-allowed;
 }
-.banking-app[data-theme="dark"] .profile-field-icon-button {
+.banking-app[data-theme="dark"] .profile-edit-controls { border-top-color: #283e2e; }
+.banking-app[data-theme="dark"] .profile-edit-hint { color: #9bad9e; }
+.banking-app[data-theme="dark"] .profile-edit-lock {
   border-color: #304934;
   color: #c1d0c2;
   background: #111d14;
-}
-.banking-app[data-theme="dark"] .profile-field-icon-button:hover {
-  border-color: #56744f;
-  background: #18271a;
 }
 .banking-app[data-theme="dark"] .profile-field-grid input::placeholder {
   color: #90a393;

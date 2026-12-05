@@ -1,12 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { Camera, Check, Copy, Pencil, ShieldCheck, Trash2, X } from "lucide-react";
+import { Camera, Check, Copy, ShieldCheck, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AppIcon } from "../dashboard-components";
 import { useDashboard } from "../dashboard-context";
-import AccountVerificationModal from "../account-verification-modal";
 import ScrollReveal from "../../scroll-reveal";
 import OneTimeCodeInput from "../../one-time-code-input";
 import { getSupabaseClient } from "../../../lib/supabase-client";
@@ -184,8 +183,9 @@ function ProfileField({
   fullWidth = false,
   id,
   label,
-  onRequestEdit,
+  onChange,
   placeholder,
+  readOnly,
   type = "text",
   value,
 }) {
@@ -196,20 +196,12 @@ function ProfileField({
         <input
           autoComplete={autoComplete}
           id={id}
+          onChange={(event) => onChange(event.target.value)}
           placeholder={placeholder}
-          readOnly
+          readOnly={readOnly}
           type={type}
           value={value}
         />
-        <button
-          aria-haspopup="dialog"
-          aria-label={`Verify identity before editing ${label}`}
-          className="profile-field-icon-button"
-          onClick={(event) => onRequestEdit(event.currentTarget)}
-          type="button"
-        >
-          <Pencil aria-hidden="true" size={14} />
-        </button>
       </div>
     </div>
   );
@@ -245,6 +237,7 @@ export default function ProfilePage() {
     user,
     profileImage,
     personalProfile,
+    savePersonalProfile,
     uploadProfilePhoto,
     removeProfilePhoto,
     balancesVisible,
@@ -252,7 +245,8 @@ export default function ProfilePage() {
     requestSignOut,
   } = useDashboard();
   const photoInputRef = useRef(null);
-  const verificationTriggerRef = useRef(null);
+  const profileEditPinTriggerRef = useRef(null);
+  const profileEditPinDialogRef = useRef(null);
   const authenticatorRemoveTriggerRef = useRef(null);
   const authenticatorRemoveDialogRef = useRef(null);
   const authenticatorLinkTriggerRef = useRef(null);
@@ -263,7 +257,6 @@ export default function ProfilePage() {
   const sessionPinDialogRef = useRef(null);
   const sessionPinFallbackRef = useRef(null);
   const revokingSessionIdRef = useRef("");
-  const [verificationModalOpen, setVerificationModalOpen] = useState(false);
   const [authenticatorRemovalOpen, setAuthenticatorRemovalOpen] = useState(false);
   const [authenticatorRemovalBusy, setAuthenticatorRemovalBusy] = useState(false);
   const [authenticatorRemovalCode, setAuthenticatorRemovalCode] = useState("");
@@ -299,6 +292,18 @@ export default function ProfilePage() {
     postalCode: personalProfile?.postalCode || "",
     country: personalProfile?.country || "",
   };
+  const [profileEditingUnlocked, setProfileEditingUnlocked] = useState(false);
+  const [profileDraft, setProfileDraft] = useState({
+    displayName: user || "",
+    ...profileFields,
+  });
+  const [profileEditPinOpen, setProfileEditPinOpen] = useState(false);
+  const [profileEditPin, setProfileEditPin] = useState("");
+  const [profileEditPinError, setProfileEditPinError] = useState("");
+  const [profileEditPinBusy, setProfileEditPinBusy] = useState(false);
+  const [profileEditSaving, setProfileEditSaving] = useState(false);
+  const [profileEditError, setProfileEditError] = useState("");
+  const [profileEditMessage, setProfileEditMessage] = useState("");
   const [photoError, setPhotoError] = useState("");
   const [photoMessage, setPhotoMessage] = useState("");
   const [processingPhoto, setProcessingPhoto] = useState(false);
@@ -313,6 +318,53 @@ export default function ProfilePage() {
   const [authenticatorError, setAuthenticatorError] = useState("");
   const [authenticatorMessage, setAuthenticatorMessage] = useState("");
   const [secretCopied, setSecretCopied] = useState(false);
+
+  useEffect(() => {
+    if (profileEditingUnlocked) return;
+    setProfileDraft({
+      displayName: user || "",
+      legalName: personalProfile?.legalName || "",
+      email: personalProfile?.email || "",
+      phone: personalProfile?.phone || "",
+      dateOfBirth: personalProfile?.dateOfBirth || "",
+      address: personalProfile?.address || "",
+      addressExtra: personalProfile?.addressExtra || "",
+      city: personalProfile?.city || "",
+      region: personalProfile?.region || "",
+      postalCode: personalProfile?.postalCode || "",
+      country: personalProfile?.country || "",
+    });
+  }, [personalProfile, profileEditingUnlocked, user]);
+
+  useEffect(() => {
+    if (!profileEditPinOpen) return undefined;
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    profileEditPinDialogRef.current?.querySelector(".totp-code-inputs input")?.focus();
+
+    function handleProfileEditPinKeyDown(event) {
+      if (event.key === "Escape" && !profileEditPinBusy) closeProfileEditPin();
+      if (event.key === "Tab") {
+        const focusable = profileEditPinDialogRef.current?.querySelectorAll("button:not(:disabled), input:not(:disabled)");
+        const first = focusable?.[0];
+        const last = focusable?.[focusable.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last?.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first?.focus();
+        }
+      }
+    }
+
+    document.addEventListener("keydown", handleProfileEditPinKeyDown);
+    return () => {
+      document.removeEventListener("keydown", handleProfileEditPinKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [profileEditPinBusy, profileEditPinOpen]);
 
   useEffect(() => {
     let active = true;
@@ -662,9 +714,72 @@ export default function ProfilePage() {
     }
   }
 
-  function showSecurityRequirements(trigger) {
-    verificationTriggerRef.current = trigger;
-    setVerificationModalOpen(true);
+  function openProfileEditPin(event) {
+    profileEditPinTriggerRef.current = event.currentTarget;
+    setProfileEditPin("");
+    setProfileEditPinError("");
+    setProfileEditPinOpen(true);
+  }
+
+  function closeProfileEditPin() {
+    if (profileEditPinBusy) return;
+    setProfileEditPinOpen(false);
+    setProfileEditPin("");
+    setProfileEditPinError("");
+    window.requestAnimationFrame(() => profileEditPinTriggerRef.current?.focus());
+  }
+
+  async function unlockProfileEditing(event) {
+    event.preventDefault();
+    setProfileEditPinError("");
+    if (!/^\d{4}$/.test(profileEditPin)) {
+      setProfileEditPinError("Enter the four-digit card PIN.");
+      return;
+    }
+
+    setProfileEditPinBusy(true);
+    try {
+      await verifyCardControlPin(profileEditPin);
+      setProfileDraft({ displayName: user || "", ...profileFields });
+      setProfileEditingUnlocked(true);
+      setProfileEditMessage("");
+      setProfileEditError("");
+      setProfileEditPinOpen(false);
+      setProfileEditPin("");
+      window.requestAnimationFrame(() => document.getElementById("profile-display-name")?.focus());
+    } catch (caughtError) {
+      setProfileEditPinError(caughtError instanceof Error
+        ? caughtError.message
+        : "PIN verification is unavailable.");
+    } finally {
+      setProfileEditPinBusy(false);
+    }
+  }
+
+  async function saveProfileChanges() {
+    if (!profileEditingUnlocked || profileEditSaving) return;
+    setProfileEditSaving(true);
+    setProfileEditError("");
+    setProfileEditMessage("");
+    try {
+      await savePersonalProfile(profileDraft);
+      setProfileEditingUnlocked(false);
+      setProfileEditMessage("Profile details saved.");
+    } catch (caughtError) {
+      setProfileEditError(caughtError instanceof Error
+        ? caughtError.message
+        : "Profile details could not be saved.");
+    } finally {
+      setProfileEditSaving(false);
+    }
+  }
+
+  function lockProfileEditing() {
+    if (profileEditSaving) return;
+    setProfileDraft({ displayName: user || "", ...profileFields });
+    setProfileEditingUnlocked(false);
+    setProfileEditError("");
+    setProfileEditMessage("");
   }
 
   function renderProfileField(field, label, options = {}) {
@@ -677,8 +792,9 @@ export default function ProfilePage() {
         {...options}
         id={id}
         label={label}
-        onRequestEdit={showSecurityRequirements}
-        value={field === "displayName" ? user : profileFields[field]}
+        onChange={(value) => setProfileDraft((current) => ({ ...current, [field]: value }))}
+        readOnly={!profileEditingUnlocked || profileEditSaving}
+        value={profileDraft[field]}
       />
     );
   }
@@ -1067,6 +1183,46 @@ export default function ProfilePage() {
               </div>
             </div>
           </div>
+          <div className="profile-edit-controls">
+            {profileEditingUnlocked ? (
+              <>
+                <p className="profile-edit-hint">Editing is unlocked. Locking now discards unsaved changes.</p>
+                <div className="profile-edit-actions">
+                  <button
+                    className="banking-submit-button"
+                    disabled={profileEditSaving}
+                    onClick={() => void saveProfileChanges()}
+                    type="button"
+                  >
+                    {profileEditSaving ? "Saving…" : "Save changes"}
+                  </button>
+                  <button
+                    className="profile-edit-lock"
+                    disabled={profileEditSaving}
+                    onClick={lockProfileEditing}
+                    type="button"
+                  >
+                    Lock editing
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <button
+                  aria-haspopup="dialog"
+                  className="banking-submit-button profile-edit-unlock"
+                  onClick={openProfileEditPin}
+                  ref={profileEditPinTriggerRef}
+                  type="button"
+                >
+                  Unlock editing
+                </button>
+                <p className="profile-edit-hint">Enter your four-digit card PIN to enable profile changes.</p>
+              </>
+            )}
+            {profileEditError && <p className="profile-form-error" role="alert">{profileEditError}</p>}
+            {profileEditMessage && <p className="profile-form-success" role="status">{profileEditMessage}</p>}
+          </div>
         </section>
 
         <aside className="profile-side-column">
@@ -1453,11 +1609,76 @@ export default function ProfilePage() {
         </div>,
         document.body,
       )}
-      {verificationModalOpen && (
-        <AccountVerificationModal
-          onClose={() => setVerificationModalOpen(false)}
-          triggerRef={verificationTriggerRef}
-        />
+      {profileEditPinOpen && typeof document !== "undefined" && createPortal(
+        <div
+          className="profile-authenticator-remove-backdrop"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !profileEditPinBusy) closeProfileEditPin();
+          }}
+        >
+          <section
+            aria-describedby="profile-edit-pin-description"
+            aria-labelledby="profile-edit-pin-title"
+            aria-modal="true"
+            className="profile-authenticator-remove-dialog"
+            ref={profileEditPinDialogRef}
+            role="dialog"
+            tabIndex={-1}
+          >
+            <button
+              aria-label="Close profile editing PIN dialog"
+              className="profile-authenticator-remove-close"
+              disabled={profileEditPinBusy}
+              onClick={closeProfileEditPin}
+              type="button"
+            >
+              <X aria-hidden="true" size={17} />
+            </button>
+            <span className="profile-authenticator-icon"><ShieldCheck aria-hidden="true" size={18} /></span>
+            <p className="banking-eyebrow">Profile security</p>
+            <h2 id="profile-edit-pin-title">Unlock profile editing</h2>
+            <p className="profile-authenticator-remove-copy" id="profile-edit-pin-description">
+              Enter your four-digit card PIN to unlock your profile fields.
+            </p>
+            <form className="profile-authenticator-removal-form" onSubmit={unlockProfileEditing}>
+              <label htmlFor="profile-edit-pin-1">Four-digit card PIN</label>
+              <OneTimeCodeInput
+                autoComplete="off"
+                disabled={profileEditPinBusy}
+                id="profile-edit-pin"
+                label="Card PIN"
+                length={4}
+                masked
+                onChange={(value) => {
+                  setProfileEditPin(value);
+                  setProfileEditPinError("");
+                }}
+                value={profileEditPin}
+              />
+              {profileEditPinError && (
+                <p className="profile-form-error" role="alert">{profileEditPinError}</p>
+              )}
+              <div className="profile-authenticator-removal-actions">
+                <button
+                  className="profile-authenticator-removal-cancel"
+                  disabled={profileEditPinBusy}
+                  onClick={closeProfileEditPin}
+                  type="button"
+                >
+                  Cancel
+                </button>
+                <button
+                  className="profile-authenticator-removal-confirm"
+                  disabled={profileEditPinBusy || profileEditPin.length !== 4}
+                  type="submit"
+                >
+                  {profileEditPinBusy ? "Verifying…" : "Verify PIN & unlock"}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>,
+        document.body,
       )}
       {authenticatorLinkPinOpen && typeof document !== "undefined" && createPortal(
         <div
