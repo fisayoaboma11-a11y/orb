@@ -11,6 +11,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
+  const [sessionNotice, setSessionNotice] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [authenticatorStep, setAuthenticatorStep] = useState(false);
   const [authenticatorFactorId, setAuthenticatorFactorId] = useState("");
@@ -22,6 +23,10 @@ export default function LoginPage() {
   const requestAccessCloseRef = useRef(null);
 
   useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("session") === "revoked") {
+      setSessionNotice("This device was signed out because its session was removed.");
+    }
+
     let active = true;
     let supabase;
     try {
@@ -257,6 +262,7 @@ export default function LoginPage() {
               ? "Enter the current six-digit code from your authenticator app."
               : "Enter your issued credentials to establish command access."}
           </p>
+          {sessionNotice && <p className="auth-session-notice" role="status">{sessionNotice}</p>}
 
           <form
             aria-busy={isSubmitting}

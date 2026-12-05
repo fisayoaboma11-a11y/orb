@@ -515,7 +515,7 @@ export default function ProfilePage() {
       }
 
       setSessionToConfirm(null);
-      setAuthSessionsMessage("The device session was removed. It will be signed out when its current access token expires or refreshes.");
+      setAuthSessionsMessage("The device will be signed out within a few seconds while online, or when it reconnects.");
       await loadAuthSessions();
     } catch (caughtError) {
       setAuthSessionsError(caughtError instanceof Error
@@ -1106,7 +1106,7 @@ export default function ProfilePage() {
               </button>
             </div>
             <p className="profile-sessions-description">
-              Review browsers, devices, sign-in IPs, and approximate Vercel locations. Location can be inaccurate with VPNs or mobile networks. Older sessions may not have network details until you sign in again. Removing a device blocks its next session refresh, though its current access token may remain valid until it expires.
+              Review browsers, devices, sign-in IPs, and approximate Vercel locations. Location can be inaccurate with VPNs or mobile networks. Older sessions may not have network details until you sign in again. Removing a device signs it out within a few seconds while online; offline devices sign out when they reconnect.
             </p>
             {authSessionsError && <p className="profile-form-error" role="alert">{authSessionsError}</p>}
             {authSessionsMetadataWarning && <p className="profile-form-error" role="status">{authSessionsMetadataWarning}</p>}
@@ -1168,7 +1168,7 @@ export default function ProfilePage() {
             {signOutAllConfirmOpen ? (
               <div aria-labelledby="profile-sign-out-all-title" className="profile-sessions-confirm" role="group">
                 <b id="profile-sign-out-all-title">Are you sure you want to sign out everywhere?</b>
-                <p>This ends every Orbit session and returns this device to sign in. Other devices may remain active until their current access tokens expire.</p>
+                <p>This ends every Orbit session and returns this device to sign in. Other online devices will be signed out within a few seconds; offline devices sign out when they reconnect.</p>
                 <div>
                   <button
                     disabled={signingOutAll}
@@ -1257,7 +1257,7 @@ export default function ProfilePage() {
             <p className="profile-session-confirm-copy" id="profile-session-confirm-description">
               {sessionToConfirm.isCurrent
                 ? "This will sign out this device. Your other devices will stay signed in."
-                : "This removes the device session. Its current access token may remain valid until it expires."}
+                : "This removes the device session. It will be signed out within a few seconds while online, or when it reconnects."}
             </p>
             <div className="profile-session-confirm-actions">
               <button

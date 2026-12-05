@@ -1,5 +1,6 @@
 import "./globals.css";
 import Script from "next/script";
+import SessionRevocationMonitor from "./session-revocation-monitor";
 import ScrollToTop from "./scroll-to-top";
 
 export const metadata = {
@@ -44,6 +45,7 @@ export default function RootLayout({ children }) {
       </head>
       <body>
         <ScrollToTop />
+        <SessionRevocationMonitor />
         {children}
       </body>
     </html>
